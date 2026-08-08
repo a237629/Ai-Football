@@ -1,0 +1,33 @@
+-- LeagueMapping 仅负责赛事名称中文化，不参与竞彩或北单资格判断。
+INSERT INTO "LeagueMapping" ("leagueId","leagueNameEn","leagueNameZh",country) VALUES
+(2,'UEFA Champions League','欧冠','欧洲'),
+(3,'UEFA Europa League','欧联杯','欧洲'),
+(848,'UEFA Europa Conference League','欧协联','欧洲'),
+(39,'Premier League','英超','英格兰'),
+(40,'Championship','英冠','英格兰'),
+(41,'League One','英甲','英格兰'),
+(45,'FA Cup','英足总杯','英格兰'),
+(48,'League Cup','英联杯','英格兰'),
+(140,'La Liga','西甲','西班牙'),
+(141,'La Liga 2','西乙','西班牙'),
+(143,'Copa del Rey','国王杯','西班牙'),
+(78,'Bundesliga','德甲','德国'),
+(79,'2. Bundesliga','德乙','德国'),
+(135,'Serie A','意甲','意大利'),
+(136,'Serie B','意乙','意大利'),
+(61,'Ligue 1','法甲','法国'),
+(62,'Ligue 2','法乙','法国'),
+(88,'Eredivisie','荷甲','荷兰'),
+(94,'Primeira Liga','葡超','葡萄牙'),
+(144,'Jupiler Pro League','比甲','比利时'),
+(179,'Premiership','苏超','苏格兰'),
+(98,'J1 League','日职联','日本'),
+(99,'J2 League','日职乙','日本'),
+(292,'K League 1','韩K联','韩国'),
+(188,'A-League','澳超','澳大利亚'),
+(169,'Super League','中超','中国'),
+(253,'Major League Soccer','美职联','美国')
+ON CONFLICT ("leagueId") DO UPDATE SET
+  "leagueNameEn"=EXCLUDED."leagueNameEn",
+  "leagueNameZh"=EXCLUDED."leagueNameZh",
+  country=EXCLUDED.country;

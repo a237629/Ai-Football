@@ -1,0 +1,5 @@
+import { Injectable, NotFoundException } from "@nestjs/common"; import { PrismaService } from "../../prisma/prisma.service"; import { MatchService } from "../match/match.service";
+@Injectable() export class FollowService { constructor(private readonly prisma: PrismaService, private readonly matches: MatchService) {}
+  async add(userId:number,matchId:number,notify=true){if(!await this.prisma.match.findUnique({where:{id:matchId},select:{id:true}}))throw new NotFoundException("比赛不存在");await this.prisma.matchFollow.upsert({where:{userId_matchId:{userId,matchId}},update:{notify},create:{userId,matchId,notify}});return{success:true,followed:true,notify};}
+  async remove(userId:number,matchId:number){await this.prisma.matchFollow.deleteMany({where:{userId,matchId}});return{success:true,followed:false};}
+  async list(userId:number){const rows=await this.prisma.matchFollow.findMany({where:{userId},orderBy:{createdAt:"desc"}});return Promise.all(rows.map(row=>this.matches.findOne(row.matchId)));}}

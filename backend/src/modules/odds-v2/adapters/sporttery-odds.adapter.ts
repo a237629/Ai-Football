@@ -1,0 +1,82 @@
+import { Injectable } from "@nestjs/common";
+import { CanonicalMarketKey, OddsPhase, OddsSourceType, type OddsSelectionV2Dto, type OddsSnapshotV2Dto } from "../contracts/odds-v2.contract";
+import { identityKey, normalizeLine, nullableNumber, payloadHash, snapshotWithFreshness } from "./odds-v2-adapter.utils";
+
+export type SportteryOddsItem = {
+  poolCode?: string;
+  h?: string;
+  d?: string;
+  a?: string;
+  odds?: string;
+  goalLine?: string;
+  updateDate?: string;
+  updateTime?: string;
+};
+
+export type SportteryOddsMatch = {
+  businessDate?: string;
+  matchNumStr?: string;
+  leagueAllName?: string;
+  homeTeamAllName?: string;
+  awayTeamAllName?: string;
+  oddsList?: SportteryOddsItem[];
+};
+
+export type SportteryEntryBinding = {
+  id: number;
+  matchId: number | null;
+  officialCode: string;
+  matchedFixtureId: string | null;
+};
+
+@Injectable()
+export class SportteryOddsAdapter {
+  adapt(match: SportteryOddsMatch, binding: SportteryEntryBinding, capturedAt: string): OddsSnapshotV2Dto[] {
+    const snapshots: OddsSnapshotV2Dto[] = [];
+    for (const item of match.oddsList ?? []) {
+      if (item.poolCode !== "HAD" && item.poolCode !== "HHAD") continue;
+      const selections = this.selections(item);
+      if (selections.length === 0 || selections.every((selection) => selection.odds === null)) continue;
+      const marketKey = item.poolCode === "HAD" ? CanonicalMarketKey.SPORTTERY_HAD : CanonicalMarketKey.SPORTTERY_HHAD;
+      const line = item.poolCode === "HHAD" ? normalizeLine(item.goalLine) : normalizeLine(null);
+      const sourceUpdatedAt = this.sourceUpdatedAt(item);
+      snapshots.push(snapshotWithFreshness({
+        identityKey: identityKey([OddsSourceType.SPORTTERY, "SPORTTERY", OddsPhase.PRE_MATCH, binding.matchId, `OFFICIAL_ENTRY:${binding.id}`, null, marketKey, line.lineKey]),
+        matchId: binding.matchId,
+        officialMarketEntryId: binding.id,
+        fixtureId: binding.matchedFixtureId,
+        sourceType: OddsSourceType.SPORTTERY,
+        provider: "SPORTTERY",
+        phase: OddsPhase.PRE_MATCH,
+        bookmaker: null,
+        marketKey,
+        providerMarketId: item.poolCode,
+        providerMarketName: item.poolCode,
+        ...line,
+        capturedAt,
+        sourceUpdatedAt,
+        payloadHash: payloadHash(item),
+        selections,
+      }));
+    }
+    return snapshots;
+  }
+
+  hasAvailable(item: SportteryOddsItem) {
+    return [item.h, item.d, item.a, item.odds].some((value) => value !== undefined && value !== null && String(value).trim() !== "");
+  }
+
+  private selections(item: SportteryOddsItem): OddsSelectionV2Dto[] {
+    return [
+      { selectionKey: "HOME", selectionLabel: "主胜", odds: nullableNumber(item.h), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
+      { selectionKey: "DRAW", selectionLabel: "平", odds: nullableNumber(item.d), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
+      { selectionKey: "AWAY", selectionLabel: "客胜", odds: nullableNumber(item.a), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
+    ].filter((selection) => selection.odds !== null);
+  }
+
+  private sourceUpdatedAt(item: SportteryOddsItem) {
+    if (!item.updateDate || !item.updateTime) return null;
+    const parsed = new Date(`${item.updateDate}T${item.updateTime}+08:00`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+  }
+}

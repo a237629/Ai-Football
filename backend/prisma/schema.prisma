@@ -1,0 +1,460 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MatchStatus {
+  SCHEDULED
+  LIVE
+  FINISHED
+  POSTPONED
+  CANCELLED
+}
+
+enum DataFreshness {
+  LIVE
+  STALE
+  CACHE
+  UNKNOWN
+}
+
+enum SyncType {
+  MATCH
+  LIVE
+  ODDS
+  TEAM
+  LOGO
+}
+
+enum SyncStatus {
+  SUCCESS
+  FAILED
+  LIMIT_REACHED
+}
+
+enum OddsType {
+  EUROPEAN
+  ASIAN
+  TOTALS
+  THREE_WAY
+}
+
+enum OddsMarketType {
+  EUROPEAN_ODDS
+  ASIAN_HANDICAP
+  OVER_UNDER
+  RESULT
+}
+
+enum HandicapMarket {
+  ASIAN_HANDICAP
+  TOTALS
+}
+
+enum ChangeType {
+  UP
+  DOWN
+  STABLE
+}
+
+enum MatchNewsType {
+  INJURY
+  LINEUP
+  NEWS
+}
+
+enum DataProviderType {
+  MOCK
+  API_FOOTBALL
+  SPORTMONKS
+  CUSTOM
+}
+
+model User {
+  id              Int             @id @default(autoincrement())
+  phone           String          @unique
+  passwordHash    String
+  nickname        String?
+  avatar          String?
+  role            String          @default("USER")
+  status          String          @default("ACTIVE")
+  phoneVerified   Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  favorites       UserFavorite[]
+  favoriteMatches FavoriteMatch[]
+  matchFollows    MatchFollow[]
+}
+
+model Team {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  logo        String?
+  logoUrl     String?
+  country     String
+  ranking     Int?
+  homeMatches Match[] @relation("HomeTeam")
+  awayMatches Match[] @relation("AwayTeam")
+  aliases     TeamAlias[]
+}
+
+model TeamAlias {
+  id              Int      @id @default(autoincrement())
+  teamId          Int
+  apiTeamId       String
+  alias           String
+  normalizedAlias String
+  language        String
+  source          String
+  verified        Boolean  @default(false)
+  confidence      Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, normalizedAlias])
+  @@index([normalizedAlias, verified])
+  @@index([apiTeamId])
+  @@map("team_alias")
+}
+
+model Match {
+  id                  Int             @id @default(autoincrement())
+  league              String
+  leagueId            Int?
+  competitionId       Int?
+  competitionCategory String?
+  competitionNameZh   String?
+  homeTeamId          Int
+  awayTeamId          Int
+  matchTimeUTC        DateTime
+  status              MatchStatus     @default(SCHEDULED)
+  homeScore           Int             @default(0)
+  awayScore           Int             @default(0)
+  minute              Int?
+  statusDetail        String?
+  halftimeHomeScore   Int?
+  halftimeAwayScore   Int?
+  extraTimeHomeScore  Int?
+  extraTimeAwayScore  Int?
+  penaltyHomeScore    Int?
+  penaltyAwayScore    Int?
+  lastLiveSyncAt      DateTime?
+  dataFreshness       DataFreshness   @default(UNKNOWN)
+  leagueNameZh        String?
+  homeTeamNameZh      String?
+  awayTeamNameZh      String?
+  homeTeamLogo        String?
+  awayTeamLogo        String?
+  homeTeam            Team            @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam            Team            @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  odds                Odds[]
+  oddsHistory         OddsHistory[]
+  handicaps           Handicap[]
+  news                MatchNews[]
+  analyses            AIAnalysis[]
+  favorites           UserFavorite[]
+  favoriteMatches     FavoriteMatch[]
+  follows             MatchFollow[]
+  dataSources         DataSource[]
+  jingcaiMatch        JingcaiMatch?
+  beidanMatch         BeidanMatch?
+
+  @@index([matchTimeUTC])
+  @@index([status])
+  @@index([status, lastLiveSyncAt])
+  @@index([league])
+  @@index([leagueId, matchTimeUTC])
+  @@index([competitionId, matchTimeUTC])
+  @@index([homeTeamId])
+  @@index([awayTeamId])
+}
+
+model LeagueTranslation {
+  id      Int     @id @default(autoincrement())
+  apiName String  @unique
+  zhName  String
+  country String?
+
+  @@index([country])
+}
+
+model LeagueMapping {
+  id           Int     @id @default(autoincrement())
+  leagueId     Int     @unique
+  leagueNameEn String
+  leagueNameZh String
+  country      String?
+}
+
+model JingcaiMatch {
+  matchId     Int       @id
+  jingcaiCode String    @unique
+  leagueName  String
+  homeTeam    String
+  awayTeam    String
+  saleTime    DateTime
+  stopTime    DateTime?
+  playTypes   String[]
+  status      String    @default("ON_SALE")
+  match       Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([saleTime, status])
+}
+
+model BeidanMatch {
+  matchId    Int      @id
+  beidanCode String   @unique
+  leagueName String
+  homeTeam   String
+  awayTeam   String
+  saleTime   DateTime
+  status     String   @default("ON_SALE")
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([saleTime, status])
+}
+
+model OfficialMarketEntry {
+  id                Int       @id @default(autoincrement())
+  marketType        String
+  businessDate      String
+  officialCode      String
+  leagueName        String
+  homeTeamName      String
+  awayTeamName      String
+  kickoffTime       DateTime
+  saleStopTime      DateTime?
+  playTypes         String[]
+  source            String
+  externalFixtureId String?
+  matchId           Int?
+  matchStatus       String    @default("UNMATCHED")
+  matchReason       String?
+  matchConfidence   Int?
+  matchedFixtureId  String?
+  matchedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([marketType, businessDate, officialCode])
+  @@index([businessDate, marketType, matchStatus])
+  @@index([matchId])
+  @@map("official_market_entry")
+}
+
+model OfficialMarketSnapshot {
+  id           Int      @id @default(autoincrement())
+  marketType   String
+  businessDate String
+  source       String
+  fetchedAt    DateTime @default(now())
+  rawPayload   String
+  hash         String   @unique
+
+  @@index([marketType, businessDate, fetchedAt])
+  @@map("official_market_snapshot")
+}
+
+model TeamTranslation {
+  id      Int     @id @default(autoincrement())
+  apiName String  @unique
+  zhName  String
+  teamId  String? @unique
+  nameEn  String? @unique
+  nameZh  String?
+  logoUrl String?
+  country String?
+
+  @@index([country])
+}
+
+model TranslationQueue {
+  id        Int      @id @default(autoincrement())
+  type      String   @default("team")
+  teamId    String
+  teamName  String
+  logoUrl   String?
+  country   String?
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([type, teamId])
+  @@index([status, createdAt])
+  @@map("translation_queue")
+}
+
+model FootballTranslation {
+  id           Int     @id @default(autoincrement())
+  type         String
+  originalName String  @map("original_name")
+  zhName       String  @map("zh_name")
+  country      String?
+
+  @@unique([type, originalName])
+  @@index([type])
+  @@index([country])
+  @@map("football_translation")
+}
+
+model DataSource {
+  id           Int    @id @default(autoincrement())
+  matchId      Int
+  providerName String
+  externalId   String
+  match        Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([providerName, externalId])
+  @@unique([matchId, providerName])
+  @@index([matchId])
+}
+
+model SyncLog {
+  id             Int                 @id @default(autoincrement())
+  provider       String
+  providerId     Int?
+  type           String
+  syncType       SyncType            @default(MATCH)
+  status         SyncStatus
+  requestCount   Int                 @default(0)
+  successCount   Int                 @default(0)
+  failedCount    Int                 @default(0)
+  apiRemaining   Int?
+  message        String
+  syncDuration   Int                 @default(0)
+  recordCount    Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  providerConfig DataProviderConfig? @relation(fields: [providerId], references: [id], onDelete: SetNull)
+
+  @@index([provider, type, createdAt])
+  @@index([status, createdAt])
+  @@index([syncType, createdAt])
+}
+
+model DataProviderConfig {
+  id           Int              @id @default(autoincrement())
+  name         String           @unique
+  providerType DataProviderType
+  enabled      Boolean          @default(false)
+  apiBaseUrl   String?
+  apiKey       String?
+  priority     Int              @default(0)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  syncLogs     SyncLog[]
+
+  @@index([enabled, priority])
+  @@index([providerType])
+}
+
+model OddsHistory {
+  id         Int            @id @default(autoincrement())
+  matchId    Int
+  marketType OddsMarketType
+  company    String
+  homeOdds   Decimal        @db.Decimal(10, 4)
+  drawOdds   Decimal?       @db.Decimal(10, 4)
+  awayOdds   Decimal        @db.Decimal(10, 4)
+  line       Decimal?       @db.Decimal(8, 2)
+  createdAt  DateTime       @default(now())
+  match      Match          @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, marketType, createdAt])
+  @@index([company])
+}
+
+model Odds {
+  id        Int      @id @default(autoincrement())
+  matchId   Int
+  type      OddsType
+  company   String
+  home      Decimal  @db.Decimal(10, 4)
+  draw      Decimal? @db.Decimal(10, 4)
+  away      Decimal  @db.Decimal(10, 4)
+  createdAt DateTime @default(now())
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, type, createdAt])
+  @@index([company])
+}
+
+model Handicap {
+  id         Int            @id @default(autoincrement())
+  matchId    Int
+  market     HandicapMarket
+  line       Decimal        @db.Decimal(8, 2)
+  homeOdds   Decimal        @db.Decimal(10, 4)
+  awayOdds   Decimal        @db.Decimal(10, 4)
+  changeType ChangeType     @default(STABLE)
+  createdAt  DateTime       @default(now())
+  match      Match          @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, market, createdAt])
+}
+
+model MatchNews {
+  id         Int           @id @default(autoincrement())
+  matchId    Int
+  type       MatchNewsType
+  title      String
+  content    String
+  importance Int           @default(1)
+  match      Match         @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, type])
+}
+
+model AIAnalysis {
+  id             Int     @id @default(autoincrement())
+  matchId        Int
+  score          Int
+  recommendation String
+  confidence     Decimal @db.Decimal(5, 2)
+  risk           String
+  reason         String
+  match          Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId, score])
+}
+
+model UserFavorite {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  matchId   Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId])
+  @@index([matchId])
+}
+
+model FavoriteMatch {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  matchId   Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId])
+  @@index([matchId])
+}
+
+model MatchFollow {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  matchId   Int
+  notify    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, matchId])
+  @@index([matchId])
+}

@@ -1,0 +1,10 @@
+﻿"use client";
+
+import { ArrowUpRight, Sparkles } from "lucide-react";
+type Strategy = { match:string; direction:string; score:number; risk:"低"|"中"|"高"; reason:string };
+const levels={低:{label:"高价值",color:"text-emerald-300",bg:"bg-emerald-400/10",border:"border-emerald-300/15"},中:{label:"关注",color:"text-amber-300",bg:"bg-amber-400/10",border:"border-amber-300/15"},高:{label:"风险",color:"text-red-300",bg:"bg-red-400/10",border:"border-red-300/15"}};
+
+export function AIStrategyCard({strategy}:{strategy:Strategy}) {
+  const level=levels[strategy.risk]; const confidence=Math.min(99,strategy.score+3);
+  return <article className={`relative overflow-hidden rounded-2xl border bg-slate-900/35 p-4 backdrop-blur-xl ${level.border}`}><div className={`absolute inset-y-0 left-0 w-0.5 ${level.bg}`} /><div className="flex justify-between"><span className="grid h-9 w-9 place-items-center rounded-lg bg-violet-400/[0.08]"><Sparkles className="h-4 w-4 text-violet-300" /></span><div className="text-right"><span className={`rounded-full px-2.5 py-1 text-[10px] ${level.bg} ${level.color}`}>{level.label}</span><p className="mt-2 text-[9px] text-slate-700">交易信号</p></div></div><p className="mt-4 text-sm font-medium text-slate-200">{strategy.match}</p><div className="mt-4 grid grid-cols-3 items-end gap-3"><div><p className="text-[9px] text-slate-600">推荐方向</p><p className="mt-1 text-base font-semibold text-cyan-300">{strategy.direction}</p></div><div className="text-center"><p className="text-[9px] text-slate-600">置信度</p><p className="mt-1 font-mono text-lg font-semibold text-emerald-300">{confidence}%</p></div><div className="text-right"><p className="text-[9px] text-slate-600">AI评分</p><p className="mt-1 font-mono text-2xl font-semibold text-white">{strategy.score}</p></div></div><p className="mt-4 border-t border-white/[0.06] pt-3 text-[11px] leading-5 text-slate-500">{strategy.reason}</p><button type="button" className="mt-3 flex items-center gap-1 text-[10px] text-blue-300/70 hover:text-blue-200">查看信号依据 <ArrowUpRight className="h-3 w-3" /></button></article>;
+}
