@@ -1,21 +1,30 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
+const STORAGE_KEY = "ai-football.desktop-sidebar-collapsed";
 type SidebarState = {
   collapsed: boolean;
+  desktopCollapsed: boolean;
   mobileOpen: boolean;
   toggleCollapsed: () => void;
-  setCollapsed: (value: boolean) => void;
   setMobileOpen: (value: boolean) => void;
 };
 
 const SidebarContext = createContext<SidebarState | null>(null);
 
 export function SidebarProvider({ children }: { children: ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  return <SidebarContext.Provider value={{ collapsed, mobileOpen, toggleCollapsed: () => setCollapsed((value) => !value), setCollapsed, setMobileOpen }}>{children}</SidebarContext.Provider>;
+  useEffect(() => { setDesktopCollapsed(window.localStorage.getItem(STORAGE_KEY) === "true"); }, []);
+  const toggleCollapsed = useCallback(() => {
+    setDesktopCollapsed((value) => {
+      const next = !value;
+      window.localStorage.setItem(STORAGE_KEY, String(next));
+      return next;
+    });
+  }, []);
+  return <SidebarContext.Provider value={{ collapsed: desktopCollapsed, desktopCollapsed, mobileOpen, toggleCollapsed, setMobileOpen }}>{children}</SidebarContext.Provider>;
 }
 
 export function useSidebar() {

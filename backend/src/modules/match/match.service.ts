@@ -3,6 +3,7 @@ import { DataFreshness, Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { TranslationService } from "../translation/translation.service";
 import { MatchTimeService } from "../match-time/match-time.service";
+import { TeamIntelligenceQueryService } from "../team-intelligence/team-intelligence-query.service";
 
 const include = {
   homeTeam: true,
@@ -12,8 +13,7 @@ const include = {
   analyses: { orderBy: { score: "desc" as const } },
   news: { orderBy: { importance: "desc" as const } },
   dataSources: true,
-  jingcaiMatch: true,
-  beidanMatch: true,
+  officialMarketEntries: { orderBy: [{ businessDate: "desc" as const }, { marketType: "asc" as const }] },
 } satisfies Prisma.MatchInclude;
 
 type MatchWithData = Prisma.MatchGetPayload<{ include: typeof include }>;
@@ -21,7 +21,7 @@ const decimal = (value: Prisma.Decimal | null | undefined) => value == null ? nu
 
 @Injectable()
 export class MatchService {
-  constructor(private readonly prisma: PrismaService, private readonly translation: TranslationService, private readonly time: MatchTimeService) {}
+  constructor(private readonly prisma: PrismaService, private readonly translation: TranslationService, private readonly time: MatchTimeService, private readonly intelligence: TeamIntelligenceQueryService) {}
 
   async findToday(jingCaiDate?: string) {
     const matches = await this.prisma.match.findMany({
@@ -90,6 +90,7 @@ export class MatchService {
     const match = await this.prisma.match.findUnique({ where: { id }, include });
     if (!match) throw new NotFoundException("比赛不存在");
     const base = await this.toListItem(match);
+    const teamIntelligence = await this.intelligence.forMatch(id);
     return {
       ...base,
       oddsHistory: match.odds.map((item) => ({ id: item.id, type: item.type, company: item.company, home: decimal(item.home), draw: decimal(item.draw), away: decimal(item.away), createdAt: item.createdAt })),
@@ -97,6 +98,7 @@ export class MatchService {
       aiAnalysis: match.analyses[0] ? { ...match.analyses[0], confidence: decimal(match.analyses[0].confidence) } : null,
       news: match.news,
       riskWarnings: match.news.filter((item) => item.importance >= 4).map((item) => ({ type: item.type, title: item.title, content: item.content, importance: item.importance })),
+      teamIntelligence,
     };
   }
 
@@ -104,34 +106,78 @@ export class MatchService {
     const analysis = match.analyses[0] ?? null;
     const handicap = match.handicaps.at(-1) ?? null;
     const odds = [...match.odds].reverse().find((item) => item.type === "EUROPEAN" || item.type === "THREE_WAY") ?? null;
+    const jingcai = match.officialMarketEntries.find((entry) => entry.marketType === "JINGCAI");
+    const beidan = match.officialMarketEntries.find((entry) => entry.marketType === "BEIDAN");
+    const official = jingcai ?? beidan;
     const [league, homeName, awayName] = await Promise.all([
-      match.competitionNameZh && match.competitionNameZh !== match.league ? Promise.resolve(match.competitionNameZh) : this.translation.translateLeague(match.league),
-      match.homeTeamNameZh && match.homeTeamNameZh !== match.homeTeam.name ? Promise.resolve(match.homeTeamNameZh) : this.translation.translateTeam(match.homeTeam.name, `db:${match.homeTeam.id}`, match.homeTeamLogo ?? match.homeTeam.logoUrl ?? undefined, match.homeTeam.country),
-      match.awayTeamNameZh && match.awayTeamNameZh !== match.awayTeam.name ? Promise.resolve(match.awayTeamNameZh) : this.translation.translateTeam(match.awayTeam.name, `db:${match.awayTeam.id}`, match.awayTeamLogo ?? match.awayTeam.logoUrl ?? undefined, match.awayTeam.country),
+      official?.leagueName ? Promise.resolve(official.leagueName) : match.competitionNameZh && match.competitionNameZh !== match.league ? Promise.resolve(match.competitionNameZh) : this.translation.translateLeague(match.league),
+      official?.homeTeamName ? Promise.resolve(official.homeTeamName) : match.homeTeamNameZh && match.homeTeamNameZh !== match.homeTeam.name ? Promise.resolve(match.homeTeamNameZh) : this.translation.translateTeam(match.homeTeam.name, `db:${match.homeTeam.id}`, match.homeTeamLogo ?? match.homeTeam.logoUrl ?? undefined, match.homeTeam.country),
+      official?.awayTeamName ? Promise.resolve(official.awayTeamName) : match.awayTeamNameZh && match.awayTeamNameZh !== match.awayTeam.name ? Promise.resolve(match.awayTeamNameZh) : this.translation.translateTeam(match.awayTeam.name, `db:${match.awayTeam.id}`, match.awayTeamLogo ?? match.awayTeam.logoUrl ?? undefined, match.awayTeam.country),
     ]);
+    const kickoff = official?.kickoffTime ?? match.matchTimeUTC;
+    const fixture = match.dataSources.find((source) => source.providerName.toLowerCase().includes("api-football")) ?? null;
+    const officialMarkets = [jingcai ? "JINGCAI" : null, beidan ? "BEIDAN" : null].filter((value): value is "JINGCAI" | "BEIDAN" => value != null);
+    const officialCodes = { ...(jingcai ? { JINGCAI: jingcai.officialCode } : {}), ...(beidan ? { BEIDAN: beidan.officialCode } : {}) };
     const isRealData = match.dataSources.some((source) => source.providerName.toLowerCase() !== "mock");
     const freshness = match.dataFreshness === DataFreshness.CACHE ? DataFreshness.CACHE
       : !match.lastLiveSyncAt ? DataFreshness.UNKNOWN
       : match.status === "LIVE" && Date.now() - match.lastLiveSyncAt.getTime() > 2 * 60_000 ? DataFreshness.STALE
       : match.dataFreshness;
     const liveAge = match.lastLiveSyncAt ? Date.now() - match.lastLiveSyncAt.getTime() : Number.POSITIVE_INFINITY;
-    const liveStatusLabel = match.status !== "LIVE" ? this.statusLabel(match.statusDetail, match.status)
+    const staleAfterKickoff = match.status === "SCHEDULED" && Date.now() > kickoff.getTime() + 5 * 60_000;
+    const liveStatusLabel = staleAfterKickoff ? "状态更新中" : match.status !== "LIVE" ? this.statusLabel(match.statusDetail, match.status)
       : freshness === DataFreshness.CACHE ? "缓存数据"
       : freshness === DataFreshness.UNKNOWN || liveAge > 30 * 60_000 ? "状态待更新"
       : freshness === DataFreshness.STALE ? "数据延迟"
       : match.statusDetail === "HT" ? "半场" : "进行中";
     return {
-      id: match.id, league, apiLeague: match.league, leagueId: match.leagueId, competitionId: match.competitionId ?? match.leagueId, competitionCategory: match.competitionCategory ?? league, competitionNameZh: match.competitionNameZh ?? league,
-      homeTeam: { ...match.homeTeam, apiName: match.homeTeam.name, name: homeName, logoUrl: match.homeTeamLogo ?? match.homeTeam.logoUrl ?? match.homeTeam.logo },
-      awayTeam: { ...match.awayTeam, apiName: match.awayTeam.name, name: awayName, logoUrl: match.awayTeamLogo ?? match.awayTeam.logoUrl ?? match.awayTeam.logo },
-      matchTimeUTC: match.matchTimeUTC.toISOString(), matchTimeBeijing: this.time.toBeijing(match.matchTimeUTC), status: match.status, statusDetail: match.statusDetail, statusLabel: liveStatusLabel, homeScore: match.homeScore, awayScore: match.awayScore, minute: match.status === "LIVE" && freshness === DataFreshness.LIVE ? match.minute : null, lastLiveSyncAt: match.lastLiveSyncAt?.toISOString() ?? null, dataFreshness: freshness,
-      isJczq: Boolean(match.jingcaiMatch), isBjd: Boolean(match.beidanMatch), isJingcai: Boolean(match.jingcaiMatch), isBeidan: Boolean(match.beidanMatch), jczqType: match.jingcaiMatch?.playTypes.join(",") ?? null, jingcaiCode: match.jingcaiMatch?.jingcaiCode ?? null, beidanCode: match.beidanMatch?.beidanCode ?? null, isRealData,
+      id: match.id, matchId: match.id, fixtureId: fixture?.externalId ?? null,
+      league, leagueName: match.league, leagueNameZh: league, leagueLogo: null, apiLeague: match.league, leagueId: match.leagueId, competitionId: match.competitionId ?? match.leagueId, competitionCategory: match.competitionCategory ?? league, competitionNameZh: league,
+      homeTeam: { ...match.homeTeam, apiName: match.homeTeam.name, name: homeName, nameZh: homeName, logoUrl: match.homeTeamLogo ?? match.homeTeam.logoUrl ?? match.homeTeam.logo },
+      awayTeam: { ...match.awayTeam, apiName: match.awayTeam.name, name: awayName, nameZh: awayName, logoUrl: match.awayTeamLogo ?? match.awayTeam.logoUrl ?? match.awayTeam.logo },
+      homeTeamId: match.homeTeamId, homeTeamName: match.homeTeam.name, homeTeamNameZh: homeName, homeTeamLogo: match.homeTeamLogo ?? match.homeTeam.logoUrl ?? match.homeTeam.logo,
+      awayTeamId: match.awayTeamId, awayTeamName: match.awayTeam.name, awayTeamNameZh: awayName, awayTeamLogo: match.awayTeamLogo ?? match.awayTeam.logoUrl ?? match.awayTeam.logo,
+      kickoff: kickoff.toISOString(), kickoffTimeBeijing: this.time.toBeijing(kickoff), matchTimeUTC: kickoff.toISOString(), matchTimeBeijing: this.time.toBeijing(kickoff), apiMatchTimeUTC: match.matchTimeUTC.toISOString(), status: match.status, statusDetail: match.statusDetail, statusDisplay: liveStatusLabel, statusLabel: liveStatusLabel, homeScore: match.homeScore, awayScore: match.awayScore, minute: match.status === "LIVE" && freshness === DataFreshness.LIVE ? match.minute : null, lastLiveSyncAt: match.lastLiveSyncAt?.toISOString() ?? null, dataFreshness: freshness,
+      officialMarkets, officialCodes,
+      officialDisplay: {
+        ...(jingcai ? { JINGCAI: { code: jingcai.officialCode, leagueName: jingcai.leagueName, homeTeamName: jingcai.homeTeamName, awayTeamName: jingcai.awayTeamName } } : {}),
+        ...(beidan ? { BEIDAN: { code: beidan.officialCode, leagueName: beidan.leagueName, homeTeamName: beidan.homeTeamName, awayTeamName: beidan.awayTeamName } } : {}),
+      },
+      isJczq: Boolean(jingcai), isBjd: Boolean(beidan), isJingcai: Boolean(jingcai), isBeidan: Boolean(beidan), jczqType: null, jingcaiCode: jingcai?.officialCode ?? null, beidanCode: beidan?.officialCode ?? null, isRealData,
       aiScore: isRealData ? analysis?.score ?? 0 : 0,
       recommendation: isRealData ? analysis?.recommendation ?? "暂无推荐" : "等待真实数据",
       confidence: isRealData ? decimal(analysis?.confidence) : null,
       risk: isRealData ? analysis?.risk ?? "UNKNOWN" : "UNKNOWN",
       handicap: handicap ? { market: handicap.market, line: decimal(handicap.line), homeOdds: decimal(handicap.homeOdds), awayOdds: decimal(handicap.awayOdds), changeType: handicap.changeType } : null,
       odds: odds ? { type: odds.type, company: odds.company, home: decimal(odds.home), draw: decimal(odds.draw), away: decimal(odds.away), createdAt: odds.createdAt } : null,
+    };
+  }
+
+  private async teamIntelligence(match: MatchWithData) {
+    const historySelect = { id: true, matchTimeUTC: true, homeTeamId: true, awayTeamId: true, homeScore: true, awayScore: true, leagueNameZh: true, league: true } as const;
+    const [homeRecent, awayRecent, h2h] = await Promise.all([
+      this.prisma.match.findMany({ where: { id: { not: match.id }, status: "FINISHED", matchTimeUTC: { lt: match.matchTimeUTC }, OR: [{ homeTeamId: match.homeTeamId }, { awayTeamId: match.homeTeamId }] }, select: historySelect, orderBy: { matchTimeUTC: "desc" }, take: 5 }),
+      this.prisma.match.findMany({ where: { id: { not: match.id }, status: "FINISHED", matchTimeUTC: { lt: match.matchTimeUTC }, OR: [{ homeTeamId: match.awayTeamId }, { awayTeamId: match.awayTeamId }] }, select: historySelect, orderBy: { matchTimeUTC: "desc" }, take: 5 }),
+      this.prisma.match.findMany({ where: { id: { not: match.id }, status: "FINISHED", matchTimeUTC: { lt: match.matchTimeUTC }, OR: [{ homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId }, { homeTeamId: match.awayTeamId, awayTeamId: match.homeTeamId }] }, select: historySelect, orderBy: { matchTimeUTC: "desc" }, take: 5 }),
+    ]);
+    const form = (rows: typeof homeRecent, teamId: number) => rows.map((row) => {
+      const home = row.homeTeamId === teamId;
+      const goalsFor = home ? row.homeScore : row.awayScore;
+      const goalsAgainst = home ? row.awayScore : row.homeScore;
+      return { matchId: row.id, kickoff: row.matchTimeUTC.toISOString(), result: goalsFor > goalsAgainst ? "W" : goalsFor < goalsAgainst ? "L" : "D", goalsFor, goalsAgainst };
+    });
+    const injuries = match.news.filter((item) => item.type === "INJURY");
+    const lineups = match.news.filter((item) => item.type === "LINEUP");
+    const news = match.news.filter((item) => item.type === "NEWS");
+    return {
+      standings: { available: match.homeTeam.ranking != null || match.awayTeam.ranking != null, dataQuality: "PARTIAL", home: { ranking: match.homeTeam.ranking }, away: { ranking: match.awayTeam.ranking } },
+      recent: { available: homeRecent.length > 0 || awayRecent.length > 0, home: form(homeRecent, match.homeTeamId), away: form(awayRecent, match.awayTeamId) },
+      h2h: { available: h2h.length > 0, matches: h2h.map((row) => ({ matchId: row.id, kickoff: row.matchTimeUTC.toISOString(), homeTeamId: row.homeTeamId, awayTeamId: row.awayTeamId, homeScore: row.homeScore, awayScore: row.awayScore })) },
+      injuries: { available: injuries.length > 0, items: injuries },
+      suspensions: { available: false, items: [] },
+      lineups: { available: lineups.length > 0, items: lineups },
+      expectedLineups: { available: false, items: [] },
+      news: { available: news.length > 0, items: news },
     };
   }
 

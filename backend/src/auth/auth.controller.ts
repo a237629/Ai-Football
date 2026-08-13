@@ -1,6 +1,7 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { AuthGuard } from "@nestjs/passport";
 import { AuthService } from "./auth.service";
-import { PasswordLoginDto, RegisterDto, SendCodeDto, SmsLoginDto } from "./dto/auth.dto";
+import { ChangePasswordDto, PasswordLoginDto, RegisterDto, SendCodeDto, SmsLoginDto, UpdateProfileDto } from "./dto/auth.dto";
 
 @Controller("auth")
 export class AuthController {
@@ -28,4 +29,18 @@ export class AuthController {
   loginWithPassword(@Body() dto: PasswordLoginDto) {
     return this.authService.loginWithPassword(dto);
   }
+
+  @Get("me/summary")
+  @UseGuards(AuthGuard("jwt"))
+  summary(@Req() req: { user: { userId: number } }) {
+    return this.authService.summary(req.user.userId);
+  }
+
+  @Patch("me/profile") @UseGuards(AuthGuard("jwt")) updateProfile(@Req() req: { user: { userId: number } }, @Body() dto: UpdateProfileDto) { return this.authService.updateProfile(req.user.userId, dto); }
+  @Post("me/change-password") @UseGuards(AuthGuard("jwt")) changePassword(@Req() req: { user: { userId: number } }, @Body() dto: ChangePasswordDto) { return this.authService.changePassword(req.user.userId, dto); }
+  @Get("me/devices") @UseGuards(AuthGuard("jwt")) devices() { return { data: [{ id: "current", name: "当前浏览器", status: "当前设备", lastActiveAt: new Date().toISOString() }] }; }
+  @Delete("me/account") @UseGuards(AuthGuard("jwt")) deactivate(@Req() req: { user: { userId: number } }) { return this.authService.deactivate(req.user.userId); }
 }
+
+@Controller("api/users") @UseGuards(AuthGuard("jwt"))
+export class UsersController { constructor(private readonly authService:AuthService){} @Get("check-username") checkUsername(@Req() req:{user:{userId:number}},@Query("username")username?:string){if(!username)throw new BadRequestException("用户名不能为空");return this.authService.checkUsername(username,req.user.userId);} }

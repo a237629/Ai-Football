@@ -19,6 +19,8 @@ export class TeamIdentityService {
   private readonly aliasCache = new Map<string, Promise<TeamAlias[]>>();
   constructor(private readonly prisma: PrismaService) {}
 
+  clearCache() { this.aliasCache.clear(); }
+
   async verifiedTeamIds(name: string) {
     const aliases = (await this.aliasRows(normalizeTeamName(name))).filter((alias) => alias.verified);
     const identities = new Set(aliases.map((alias) => alias.apiTeamId));

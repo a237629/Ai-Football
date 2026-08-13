@@ -1,0 +1,31 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { ChevronRight, LockKeyhole, Target, Trophy, UserRound } from "lucide-react";
+import { getProductSummary, type ProductSummary } from "@/services/phase7a";
+
+const card = "rounded-2xl border border-white/[0.07] bg-[#091524]/70 p-5";
+const money = (value?: number | null) => `¥${Number(value ?? 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const percent = (value?: number | null) => `${(Number(value ?? 0) * 100).toFixed(1)}%`;
+const modeLabel: Record<string, string> = { CONSERVATIVE: "稳健", BALANCED: "平衡", AGGRESSIVE: "激进" };
+const typeLabel: Record<string, string> = { TWO_LEG_STANDARD: "二串一", TWO_LEG_MIXED: "二串混合", THREE_LEG_STANDARD: "三串一" };
+const todayLabel: Record<string, string> = { DRAFT: "等待发布", LOCKED: "方案已发布", NO_ACTION: "未出手", NO_ACTION_LOCKED: "未出手", WIN: "盈利", LOSS: "亏损", VOID: "作废" };
+
+export function Phase7aDashboard() {
+  const [data, setData] = useState<ProductSummary | null>(null);
+  useEffect(() => { getProductSummary().then(setData).catch(() => setData(null)); }, []);
+  if (!data) return null;
+  const official = data.combo.officialPlans[0];
+  const observation = data.combo.observationPlans[0];
+  const combo = official ?? observation;
+  const isMember = data.membership.tier !== "FREE";
+  return <section className="space-y-4">
+    <div><h2 className="type-section-title font-semibold text-white">AI 产品中心</h2><p className="type-secondary mt-1 text-slate-500">今日组合、公开挑战与会员权益，一处了解今日进展</p></div>
+    <div className={`grid gap-4 ${data.userChallenge ? "xl:grid-cols-3" : "xl:grid-cols-2"}`}>
+      <article className={`${card} border-violet-300/[0.12] bg-gradient-to-br from-violet-300/[0.05] to-transparent`}><div className="flex items-center justify-between"><p className="type-card-title flex items-center gap-2 text-violet-100"><Trophy className="h-5 w-5"/>今日组合</p><span className="type-secondary rounded-full bg-white/[0.04] px-2 py-1 text-slate-400">{data.membership.tier.replace("PRO_PLUS", "PRO+")}</span></div>{combo ? <div className="mt-5"><p className="type-secondary text-slate-500">{official ? "正式方案" : "AI 今日观察"}</p><div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4"><div><p className="type-secondary text-slate-500">风险模式</p><p className="type-card-title mt-1 text-white">{modeLabel[combo.riskMode]}</p></div><div><p className="type-secondary text-slate-500">组合类型</p><p className="type-card-title mt-1 text-white">{typeLabel[combo.comboType]}</p></div><div><p className="type-secondary text-slate-500">总赔率</p><p className="type-card-title mt-1 font-mono text-white">{combo.totalOdds.toFixed(2)}</p></div><div><p className="type-secondary text-slate-500">模型组合概率</p><p className="type-card-title mt-1 font-mono text-white">{percent(combo.modelHitProbability)}</p></div></div><p className="type-secondary mt-4 text-slate-400">共 {combo.legs.length} 场比赛{official && !isMember ? " · 核心方向会员可见" : " · 点击查看完整方案"}</p><Link href={official && !isMember ? "/membership" : "/trading-lab/combos"} className="type-body mt-4 flex items-center justify-center gap-2 rounded-xl bg-violet-300 px-4 py-3 font-medium text-slate-950">{official && !isMember && <LockKeyhole className="h-4 w-4"/>}{official && !isMember ? "解锁完整方案" : "进入今日组合"}<ChevronRight className="h-4 w-4"/></Link></div> : <p className="type-body mt-6 text-slate-500">今日暂无满足真实数据安全条件的组合。</p>}</article>
+      <article className={`${card} border-amber-300/[0.12] bg-gradient-to-br from-amber-300/[0.04] to-transparent`}><p className="type-card-title flex items-center gap-2 text-amber-100"><Target className="h-5 w-5"/>AI 公开挑战</p>{data.publicChallenge.id ? <Link href="/trading-lab/challenges" className="mt-5 block"><div className="grid grid-cols-2 gap-3 sm:grid-cols-3"><div><p className="type-secondary text-slate-500">挑战进度</p><p className="type-card-title mt-1 text-white">第 {data.publicChallenge.day}/{data.publicChallenge.durationDays} 天</p></div><div><p className="type-secondary text-slate-500">初始虚拟资产</p><p className="type-card-title mt-1 text-white">{money(data.publicChallenge.initialBalance)}</p></div><div><p className="type-secondary text-slate-500">当前虚拟资产</p><p className="type-card-title mt-1 text-white">{money(data.publicChallenge.currentBalance)}</p></div><div><p className="type-secondary text-slate-500">累计 P/L</p><p className="type-card-title mt-1 text-white">{money(data.publicChallenge.cumulativeProfitLoss)}</p></div><div><p className="type-secondary text-slate-500">今日状态</p><p className="type-card-title mt-1 text-white">{todayLabel[data.publicChallenge.today?.status ?? ""] ?? "未出手"}</p></div><div><p className="type-secondary text-slate-500">昨日结果</p><p className="type-card-title mt-1 text-white">{data.publicChallenge.yesterday ? todayLabel[data.publicChallenge.yesterday.status] ?? "已记录" : "暂无"}</p></div></div><p className="type-body mt-4 flex items-center text-amber-200">查看公开挑战<ChevronRight className="ml-1 h-4 w-4"/></p></Link> : <p className="type-body mt-6 text-slate-500">公开挑战尚未发布。</p>}</article>
+      {data.userChallenge && <article className={`${card} border-cyan-300/[0.12] bg-gradient-to-br from-cyan-300/[0.04] to-transparent`}><p className="type-card-title flex items-center gap-2 text-cyan-100"><UserRound className="h-5 w-5"/>我的 AI 挑战</p><Link href="/trading-lab/challenges" className="mt-5 block"><p className="type-section-title font-semibold text-white">{data.userChallenge.name}</p><div className="mt-4 grid grid-cols-2 gap-3"><div><p className="type-secondary text-slate-500">当前虚拟资产</p><p className="type-card-title mt-1 text-white">{money(data.userChallenge.currentBalance)}</p></div><div><p className="type-secondary text-slate-500">累计收益</p><p className="type-card-title mt-1 text-white">{money(data.userChallenge.cumulativeProfitLoss)}</p></div><div><p className="type-secondary text-slate-500">进度</p><p className="type-card-title mt-1 text-white">第 {data.userChallenge.day}/{data.userChallenge.durationDays} 天</p></div><div><p className="type-secondary text-slate-500">今日状态</p><p className="type-card-title mt-1 text-white">{data.userChallenge.todayStatus}</p></div></div><p className="type-body mt-4 flex items-center text-cyan-200">进入我的挑战<ChevronRight className="ml-1 h-4 w-4"/></p></Link></article>}
+    </div>
+  </section>;
+}

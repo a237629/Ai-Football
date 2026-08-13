@@ -79,7 +79,7 @@ async function main() {
   ] });
 
   let user = await prisma.user.findFirst();
-  if (!user) user = await prisma.user.create({ data: { phone: "13800000000", passwordHash: await bcrypt.hash("123456", 10), nickname: "演示用户", phoneVerified: true } });
+  if (!user) user = await prisma.user.create({ data: { phone: "13800000000", passwordHash: await bcrypt.hash("12345678", 10), nickname: "演示用户", username: "AI用户_00001", phoneVerified: true } });
   await prisma.userFavorite.create({ data: { userId: user.id, matchId: cityMatch.id } });
 }
 

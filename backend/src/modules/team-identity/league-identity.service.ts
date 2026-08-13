@@ -60,6 +60,8 @@ export class LeagueIdentityService {
   private readonly comparisonCache = new Map<string, Promise<LeagueIdentityMatch>>();
   constructor(private readonly prisma: PrismaService) {}
 
+  clearCache() { this.comparisonCache.clear(); }
+
   async compare(officialName: string, apiName: string, apiLeagueId?: number | null): Promise<LeagueIdentityMatch> {
     const cacheKey = `${officialName}|${apiName}|${apiLeagueId ?? ""}`;
     let cached = this.comparisonCache.get(cacheKey);
@@ -74,12 +76,16 @@ export class LeagueIdentityService {
     const officialGroup = this.groupFor(officialName);
     const apiGroup = this.groupFor(apiName, apiLeagueId);
     if (officialGroup && apiGroup && officialGroup.key === apiGroup.key) return { matched: true, identityKey: officialGroup.key, evidence: `LeagueIdentity ${officialGroup.key}` };
-    const [translations, mappings] = await Promise.all([
+    const [translations, mappings, officialIdentities] = await Promise.all([
       this.prisma.leagueTranslation.findMany({ where: { OR: [{ apiName: officialName }, { zhName: officialName }, { apiName }, { zhName: apiName }] } }),
       this.prisma.leagueMapping.findMany({ where: { OR: [{ leagueNameEn: officialName }, { leagueNameZh: officialName }, { leagueNameEn: apiName }, { leagueNameZh: apiName }, ...(apiLeagueId ? [{ leagueId: apiLeagueId }] : [])] } }),
+      this.prisma.officialLeagueIdentity.findMany({
+        where: { providerName: "API_FOOTBALL", normalizedOfficialLeague: normalizeTeamName(officialName), verified: true, ...(apiLeagueId == null ? {} : { providerLeagueId: apiLeagueId }) },
+      }),
     ]);
     const officialNormalized = normalizeTeamName(officialName), apiNormalized = normalizeTeamName(apiName);
-    const dbMatched = translations.some((row) => [row.apiName, row.zhName].map(normalizeTeamName).includes(officialNormalized) && [row.apiName, row.zhName].map(normalizeTeamName).includes(apiNormalized))
+    const dbMatched = officialIdentities.some((row) => apiLeagueId == null || row.providerLeagueId === apiLeagueId)
+      || translations.some((row) => [row.apiName, row.zhName].map(normalizeTeamName).includes(officialNormalized) && [row.apiName, row.zhName].map(normalizeTeamName).includes(apiNormalized))
       || mappings.some((row) => [row.leagueNameEn, row.leagueNameZh].map(normalizeTeamName).includes(officialNormalized) && [row.leagueNameEn, row.leagueNameZh].map(normalizeTeamName).includes(apiNormalized));
     return dbMatched ? { matched: true, identityKey: apiLeagueId ? `league:${apiLeagueId}` : apiNormalized, evidence: "数据库联赛映射命中" } : { matched: false, identityKey: null, evidence: "联赛identity未确认" };
   }

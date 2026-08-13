@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import type { FootballDataAdapter } from "../providers/football-data.adapter.interface";
 import type { MatchDTO, NewsDTO, OddsDTO, TeamDTO } from "../normalized";
 import { MatchStatusMapper } from "../status/match-status.mapper";
+import type { PlayerAvailabilityDTO, StandingDTO } from "../dto/team-intelligence.dto";
 
 @Injectable()
 export class ApiFootballAdapter implements FootballDataAdapter {
@@ -38,6 +39,49 @@ export class ApiFootballAdapter implements FootballDataAdapter {
   normalizeNews(raw: unknown): NewsDTO {
     const item = raw as any;
     return { matchId: String(item.fixture?.id ?? ""), type: "INJURY", title: `${item.player?.name ?? "球员"}伤停`, content: item.player?.reason ?? "API-Football 伤停信息", importance: 3 };
+  }
+  normalizeStanding(raw: unknown): StandingDTO {
+    const item = raw as any;
+    const all = item.all ?? {};
+    return {
+      leagueId: Number(item.leagueId),
+      season: Number(item.season),
+      providerTeamId: String(item.team?.id ?? ""),
+      teamName: String(item.team?.name ?? ""),
+      teamLogo: item.team?.logo ?? null,
+      rank: Number(item.rank ?? 0),
+      points: Number(item.points ?? 0),
+      played: Number(all.played ?? 0),
+      won: Number(all.win ?? 0),
+      drawn: Number(all.draw ?? 0),
+      lost: Number(all.lose ?? 0),
+      goalsFor: Number(all.goals?.for ?? 0),
+      goalsAgainst: Number(all.goals?.against ?? 0),
+      goalDifference: Number(item.goalsDiff ?? Number(all.goals?.for ?? 0) - Number(all.goals?.against ?? 0)),
+      form: item.form == null ? null : String(item.form),
+      group: String(item.group ?? ""),
+      sourceUpdatedAt: item.update ? new Date(item.update) : null,
+    };
+  }
+  normalizeAvailability(raw: unknown): PlayerAvailabilityDTO {
+    const item = raw as any;
+    const explicitType = String(item.player?.type ?? "");
+    const type: PlayerAvailabilityDTO["type"] = /suspension|suspended/i.test(explicitType)
+      ? "SUSPENSION"
+      : /injury|injured/i.test(explicitType)
+        ? "INJURY"
+        : "UNKNOWN";
+    return {
+      fixtureId: String(item.fixture?.id ?? ""),
+      providerTeamId: String(item.team?.id ?? ""),
+      teamName: String(item.team?.name ?? ""),
+      playerId: String(item.player?.id ?? ""),
+      playerName: String(item.player?.name ?? ""),
+      type,
+      reason: item.player?.reason == null ? null : String(item.player.reason),
+      status: explicitType || null,
+      sourceUpdatedAt: item.update ? new Date(item.update) : null,
+    };
   }
   private score(value: unknown) { return value == null ? null : Number(value); }
   private line(value?: string) { const match = String(value ?? "").match(/[+-]?\d+(?:\.\d+)?/); return match ? Number(match[0]) : undefined; }

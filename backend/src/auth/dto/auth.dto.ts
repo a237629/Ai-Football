@@ -44,3 +44,14 @@ export class PasswordLoginDto {
   @MinLength(8, { message: "Password must contain at least 8 characters" })
   password!: string;
 }
+
+export class UpdateProfileDto {
+  @IsOptional() @IsString() username?: string;
+  @IsOptional() @IsString() avatar?: string;
+  @IsOptional() @IsIn(["UNKNOWN", "MALE", "FEMALE"]) gender?: "UNKNOWN" | "MALE" | "FEMALE";
+}
+
+export class ChangePasswordDto {
+  @IsString() currentPassword!: string;
+  @IsString() @MinLength(8, { message: "新密码至少需要 8 个字符" }) newPassword!: string;
+}

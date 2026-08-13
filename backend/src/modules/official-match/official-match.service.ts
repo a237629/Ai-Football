@@ -7,6 +7,91 @@ import { OfficialMatchMatcherService } from "./official-match-matcher.service";
 export class OfficialMatchService {
   constructor(private readonly prisma: PrismaService, private readonly matcher: OfficialMatchMatcherService) {}
 
+  /** Persist the official market qualification before fixture matching exists. */
+  async storeOfficialEntries(inputs: OfficialMarketMatchInput[]) {
+    let created = 0, updated = 0, unchanged = 0;
+    const changedNaturalDates = new Set<string>();
+    for (const input of inputs) {
+      this.validate(input);
+      const key = { marketType_businessDate_officialCode: { marketType: input.marketType, businessDate: input.businessDate, officialCode: input.officialCode } } as const;
+      const existing = await this.prisma.officialMarketEntry.findUnique({ where: key });
+      const values = {
+        leagueName: input.leagueName,
+        homeTeamName: input.homeTeamName,
+        awayTeamName: input.awayTeamName,
+        kickoffTime: this.date(input.kickoffTime),
+        saleStopTime: input.saleStopTime ? this.date(input.saleStopTime) : null,
+        playTypes: input.playTypes ?? [],
+        source: input.source,
+        externalFixtureId: input.externalFixtureId,
+      };
+      if (!existing) {
+        await this.prisma.officialMarketEntry.create({
+          data: {
+            marketType: input.marketType,
+            businessDate: input.businessDate,
+            officialCode: input.officialCode,
+            ...values,
+            matchStatus: "UNMATCHED",
+            matchReason: "WAITING_FOR_FIXTURE_SYNC",
+          },
+        });
+        created += 1;
+        changedNaturalDates.add(this.beijingDate(values.kickoffTime));
+        continue;
+      }
+      const changed = existing.leagueName !== values.leagueName
+        || existing.homeTeamName !== values.homeTeamName
+        || existing.awayTeamName !== values.awayTeamName
+        || existing.kickoffTime.getTime() !== values.kickoffTime.getTime()
+        || (existing.saleStopTime?.getTime() ?? null) !== (values.saleStopTime?.getTime() ?? null)
+        || JSON.stringify(existing.playTypes) !== JSON.stringify(values.playTypes)
+        || existing.source !== values.source
+        || existing.externalFixtureId !== (values.externalFixtureId ?? null);
+      if (changed) {
+        await this.prisma.officialMarketEntry.update({ where: { id: existing.id }, data: values });
+        updated += 1;
+        changedNaturalDates.add(this.beijingDate(values.kickoffTime));
+      } else unchanged += 1;
+    }
+    return { imported: inputs.length, created, updated, unchanged, changedNaturalDates: [...changedNaturalDates].sort() };
+  }
+
+  async rematchBusinessDate(businessDate: string) {
+    const entries = await this.prisma.officialMarketEntry.findMany({ where: { businessDate }, orderBy: [{ marketType: "asc" }, { officialCode: "asc" }] });
+    const inputs: OfficialMarketMatchInput[] = entries.map((entry) => ({
+      marketType: entry.marketType as OfficialMarketType,
+      businessDate: entry.businessDate,
+      officialCode: entry.officialCode,
+      leagueName: entry.leagueName,
+      homeTeamName: entry.homeTeamName,
+      awayTeamName: entry.awayTeamName,
+      kickoffTime: entry.kickoffTime.toISOString(),
+      saleStopTime: entry.saleStopTime?.toISOString() ?? null,
+      playTypes: entry.playTypes,
+      source: entry.source,
+      externalFixtureId: entry.externalFixtureId,
+    }));
+    const result = await this.importMany(inputs);
+    const status = await this.status(businessDate);
+    const officialEntries = entries.length;
+    const matchedEntries = status.jingcai.matched + status.beidan.matched;
+    const unmatchedEntries = status.jingcai.unmatched + status.beidan.unmatched;
+    const ambiguousEntries = status.jingcai.ambiguous + status.beidan.ambiguous;
+    const mappingRequired = await this.prisma.officialMarketEntry.count({ where: { businessDate, matchReason: { contains: "TEAM_IDENTITY_MISSING" } } });
+    const uniqueMatches = new Set((await this.prisma.officialMarketEntry.findMany({ where: { businessDate, matchId: { not: null } }, select: { matchId: true } })).map((entry) => entry.matchId)).size;
+    return {
+      ...result,
+      officialEntries,
+      matchedEntries,
+      unmatchedEntries,
+      ambiguousEntries,
+      uniqueMatches,
+      mappingRequired,
+      matchRate: officialEntries ? matchedEntries / officialEntries : 0,
+    };
+  }
+
   async importMany(inputs: OfficialMarketMatchInput[]) {
     let matched = 0, unmatched = 0, ambiguous = 0;
     for (const input of inputs) {
@@ -63,4 +148,5 @@ export class OfficialMatchService {
   }
   private validate(input: OfficialMarketMatchInput) { if (!(["JINGCAI", "BEIDAN"] as string[]).includes(input.marketType) || !/^\d{4}-\d{2}-\d{2}$/.test(input.businessDate) || !input.officialCode || !input.homeTeamName || !input.awayTeamName || Number.isNaN(this.date(input.kickoffTime).getTime())) throw new BadRequestException("官方赛事数据字段无效"); }
   private date(value: string) { const parsed = /(?:Z|[+-]\d{2}:?\d{2})$/.test(value) ? new Date(value) : new Date(value.replace(" ", "T") + "+08:00"); return parsed; }
+  private beijingDate(value: Date) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(value); }
 }

@@ -1,6 +1,9 @@
 import { Injectable } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { PrismaService } from "../../../prisma/prisma.service";
 import type { OfficialMarketMatchInput } from "../dto/official-market-match.input";
-import type { OfficialMarketProvider, OfficialMarketSnapshotPayload } from "./official-market.provider";
+import type { OfficialMarketFetchInfo, OfficialMarketProvider, OfficialMarketSnapshotPayload } from "./official-market.provider";
 
 type SportteryPool = { poolCode?: string; poolStatus?: string };
 type SportteryMatch = {
@@ -21,22 +24,32 @@ type SportteryResponse = { success?: boolean; errorCode?: string | number; value
 export class SportteryJingcaiProvider implements OfficialMarketProvider {
   private readonly url = "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001";
   private snapshot: OfficialMarketSnapshotPayload | null = null;
-  private cachedAt = 0;
+  private cachedPayload = "";
   private etag = "";
   private lastModified = "";
+  private fetchInfo: OfficialMarketFetchInfo | null = null;
+
+  constructor(private readonly prisma: PrismaService = new PrismaService()) {}
 
   async fetchMatches(businessDate: string): Promise<OfficialMarketMatchInput[]> {
-    const rawPayload = await this.request(this.url, "https://www.sporttery.cn/jc/zqszsc/index.html");
+    this.snapshot = null;
+    const rawPayload = await this.request(this.url, "https://www.sporttery.cn/jc/zqszsc/index.html", businessDate);
     this.snapshot = { source: this.url, rawPayload };
-    const payload = JSON.parse(rawPayload) as SportteryResponse;
+    let payload: SportteryResponse;
+    try { payload = JSON.parse(rawPayload) as SportteryResponse; }
+    catch (error) { throw new Error(`PARSE_ERROR: ${error instanceof Error ? error.message : String(error)}`); }
     if (!payload.success || String(payload.errorCode) !== "0") throw new Error(`竞彩官方接口返回失败: ${String(payload.errorCode ?? "UNKNOWN")}`);
     const groups = payload.value?.matchInfoList ?? [];
-    return groups.flatMap((group) => group.subMatchList ?? [])
+    const feed = groups.flatMap((group) => group.subMatchList ?? []);
+    const matches = feed
       .filter((match) => (match.businessDate ?? groupDate(match)) === businessDate)
       .map((match) => this.normalize(match, businessDate));
+    this.fetchInfo = { feedMatches: feed.length, businessWindowMatches: matches.length };
+    return matches;
   }
 
   getLastSnapshot() { return this.snapshot; }
+  getLastFetchInfo() { return this.fetchInfo; }
 
   private normalize(match: SportteryMatch, businessDate: string): OfficialMarketMatchInput {
     const playTypes = (match.poolList ?? []).filter((pool) => pool.poolStatus !== "NotSelling").map((pool) => this.playType(pool.poolCode)).filter((value): value is string => Boolean(value));
@@ -59,8 +72,7 @@ export class SportteryJingcaiProvider implements OfficialMarketProvider {
     return ({ HAD: "HAD", HHAD: "HAD_HANDICAP", CRS: "SCORE", TTG: "TOTAL_GOALS", HAFU: "HALF_FULL" } as Record<string, string>)[String(code)] ?? null;
   }
 
-  private async request(url: string, referer: string) {
-    if (this.snapshot && Date.now() - this.cachedAt < 15 * 60_000) return this.snapshot.rawPayload;
+  private async request(url: string, referer: string, businessDate: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
@@ -68,13 +80,26 @@ export class SportteryJingcaiProvider implements OfficialMarketProvider {
       if (this.etag) headers["If-None-Match"] = this.etag;
       if (this.lastModified) headers["If-Modified-Since"] = this.lastModified;
       const response = await fetch(url, { headers, signal: controller.signal });
-      if (response.status === 304 && this.snapshot) { this.cachedAt = Date.now(); return this.snapshot.rawPayload; }
+      if (response.status === 304 && this.cachedPayload) {
+        await this.persistRaw(businessDate, url, 304, response.headers.get("content-type"), this.cachedPayload);
+        return this.cachedPayload;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       this.etag = response.headers.get("etag") ?? "";
       this.lastModified = response.headers.get("last-modified") ?? "";
-      this.cachedAt = Date.now();
-      return await response.text();
+      this.cachedPayload = await response.text();
+      await this.persistRaw(businessDate, url, response.status, response.headers.get("content-type"), this.cachedPayload);
+      return this.cachedPayload;
     } finally { clearTimeout(timeout); }
+  }
+
+  private async persistRaw(businessDate: string, url: string, httpStatus: number, contentType: string | null, rawPayload: string) {
+    const payloadHash = createHash("sha256").update(rawPayload).digest("hex");
+    await this.prisma.sportteryOddsRawSnapshot.upsert({
+      where: { businessDate_payloadHash: { businessDate, payloadHash } },
+      create: { businessDate, source: "SPORTTERY_OFFICIAL", endpoint: new URL(url).pathname.split("/").at(-1) ?? "getMatchListV1.qry", requestMethod: "GET", requestHeaders: { accept: "application/json", refererHost: "www.sporttery.cn", conditionalHeaders: "REDACTED" } as Prisma.InputJsonValue, httpStatus, contentType, responseLength: Buffer.byteLength(rawPayload), rawPayload, payloadHash, fetchedAt: new Date(), parseStatus: "PENDING" },
+      update: { httpStatus, contentType, responseLength: Buffer.byteLength(rawPayload), fetchedAt: new Date() },
+    });
   }
 }
 

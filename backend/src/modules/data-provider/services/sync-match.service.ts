@@ -5,27 +5,34 @@ import { PrismaService } from "../../../prisma/prisma.service";
 import { ProviderFactory, type ActiveProvider } from "../../data-source/provider.factory";
 import { TranslationService } from "../../translation/translation.service";
 import { MatchTimeService } from "../../match-time/match-time.service";
+import { OfficialMatchIntegrityService } from "../../official-match/official-match-integrity.service";
+import { externalSchedulersDisabled } from "../../../common/scheduler/scheduler-flags";
 
 @Injectable()
 export class SyncMatchService {
   private readonly logger = new Logger(SyncMatchService.name);
-  constructor(private readonly factory: ProviderFactory, private readonly prisma: PrismaService, private readonly translation: TranslationService, private readonly time: MatchTimeService) {}
+  constructor(private readonly factory: ProviderFactory, private readonly prisma: PrismaService, private readonly translation: TranslationService, private readonly time: MatchTimeService, private readonly integrity: OfficialMatchIntegrityService) {}
   @Cron("0 0 10,18,23 * * *", { timeZone: "Asia/Shanghai" })
-  async syncMatches(date?: string, options: { forceApiFootball?: boolean; exactDate?: boolean } = {}) {
+  syncScheduled() {
+    if (externalSchedulersDisabled()) return { status: "SKIPPED", reason: "EXTERNAL_SCHEDULERS_DISABLED", externalRequests: 0 };
+    return this.syncMatches();
+  }
+
+  async syncMatches(date?: string, options: { forceApiFootball?: boolean; exactDate?: boolean; requestedDates?: string[] } = {}) {
     const startedAt = Date.now();
     let active: ActiveProvider | null = null;
     try {
       active = options.forceApiFootball ? await this.factory.getApiFootballProvider() : await this.factory.getProvider();
       const limited = options.forceApiFootball ? null : await this.quotaReachedToday(active, "MATCH");
       if (limited) return this.limitResult(active, "MATCH", limited.createdAt);
-      return await this.run(active, startedAt, date, options.exactDate ?? false);
+      return await this.run(active, startedAt, date, options.exactDate ?? false, options.requestedDates);
     } catch (error) {
       this.logger.error(`[SYNC] Provider: ${active?.config.name ?? "unavailable"} | 比赛同步失败: ${this.message(error)}`);
       const quotaLimited = this.isLimitError(error);
       if (!options.forceApiFootball && !quotaLimited && active && active.config.providerType !== "MOCK" && this.factory.isMockEnabled()) {
         active = await this.factory.getMockProvider();
         this.logger.warn("[SYNC] 自动降级 Mock Provider");
-        try { return await this.run(active, startedAt, date, options.exactDate ?? false); } catch (fallbackError) { error = fallbackError; }
+        try { return await this.run(active, startedAt, date, options.exactDate ?? false, options.requestedDates); } catch (fallbackError) { error = fallbackError; }
       }
       if (active) await this.failed(active, "MATCH", error, startedAt);
       else await this.prisma.syncLog.create({ data: { provider: "unavailable", type: "MATCH", syncType: "MATCH", status: "FAILED", requestCount: 1, failedCount: 1, message: this.message(error), syncDuration: Date.now() - startedAt } }).catch(() => undefined);
@@ -33,14 +40,18 @@ export class SyncMatchService {
     }
   }
 
-  private async run(active: ActiveProvider, startedAt: number, date?: string, exactDate = false) {
+  private async run(active: ActiveProvider, startedAt: number, date?: string, exactDate = false, requestedDateFilter?: string[]) {
     const { provider, adapter, config } = active;
-    const now = new Date(); const shanghai = new Date(now.getTime() + 8 * 60 * 60 * 1000); const start = new Date(Date.UTC(shanghai.getUTCFullYear(), shanghai.getUTCMonth(), shanghai.getUTCDate()) - 8 * 60 * 60 * 1000);
-    if (!exactDate) await this.prisma.match.deleteMany({ where: { matchTimeUTC: { lt: start }, status: { in: ["SCHEDULED", "POSTPONED", "CANCELLED"] }, dataSources: { some: { providerName: config.name } } } });
+    // Match is canonical history and may be referenced by an immutable official
+    // market snapshot. Status lag must never cause physical deletion here.
     const range = this.time.getRange(date);
     const businessDate = date ?? range.jingCaiDate;
     const window = this.time.getChinaLotteryBusinessWindow(businessDate);
-    const requestedDates = window.requestedDates;
+    const allowedDates = new Set(window.requestedDates);
+    const requestedDates = requestedDateFilter?.length
+      ? [...new Set(requestedDateFilter)].filter((value): value is string => allowedDates.has(value as typeof window.requestedDates[number]))
+      : [...window.requestedDates];
+    if (!requestedDates.length) throw new Error("Bootstrap requestedDates do not intersect the business window");
     const fetchedByDate = new Map<string, unknown[]>();
     const requestErrors: Array<{ date: string; message: string; limitReached: boolean }> = [];
     for (const requestedDate of requestedDates) {
@@ -105,6 +116,7 @@ export class SyncMatchService {
     await this.prisma.syncLog.create({ data: { provider: config.name, providerId: config.id, type: "FILTER", syncType: "MATCH", status: logStatus, requestCount, successCount: matches.length, failedCount: requestErrors.length, apiRemaining: limitReached ? 0 : null, message: JSON.stringify(completeness), syncDuration: Date.now() - startedAt, recordCount: matches.length } });
     const duration = Date.now() - startedAt; const message = JSON.stringify(completeness);
     await this.prisma.syncLog.create({ data: { provider: config.name, providerId: config.id, type: "MATCH", syncType: "MATCH", status: logStatus, requestCount, successCount: matches.length, failedCount: requestErrors.length, apiRemaining: limitReached ? 0 : null, message, syncDuration: duration, recordCount: matches.length } });
+    await this.integrity.auditAndWarn("MATCH_SYNC", businessDate);
     this.logger.log(`[SYNC] ${message} | SyncLog: created`);
     return { status: resultStatus === "SUCCESS" || resultStatus === "PARTIAL" ? "success" : "failed", resultStatus, provider: config.name, matchCount: matches.length, dataUpdatedAt: matches.length > 0 ? new Date().toISOString() : await this.lastUpdatedAt("MATCH"), completeness };
   }

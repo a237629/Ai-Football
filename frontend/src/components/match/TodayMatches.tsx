@@ -1,12 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { CalendarDays, Radio, Search, Sparkles } from "lucide-react";
+import { CalendarDays, Radio, Search } from "lucide-react";
 import { MatchCard } from "@/components/match/MatchCard";
-import { RiskTag } from "@/components/match/RiskTag";
 import type { MatchListItem } from "@/components/match/types";
-import { getOfficialMatches, type OfficialMatchEndpoint, type OfficialMatchStats } from "@/services/official-matches";
+import { getOfficialMatches, type BusinessDayDataState, type OfficialMatchEndpoint, type OfficialMatchStats } from "@/services/official-matches";
 
 type Mode = "all" | "jczq" | "bjd";
 type Status = "all" | "live" | "upcoming";
@@ -32,6 +30,8 @@ export function TodayMatches() {
   const [matches, setMatches] = useState<MatchListItem[]>([]);
   const [stats, setStats] = useState<OfficialMatchStats>(emptyStats);
   const [businessDate, setBusinessDate] = useState("");
+  const [dataState, setDataState] = useState<BusinessDayDataState>("DATA_INITIALIZING");
+  const [matchCoverage, setMatchCoverage] = useState({ officialUniqueMatches: 0, matchedUniqueMatches: 0, unmatchedEntries: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("all");
@@ -47,19 +47,20 @@ export function TodayMatches() {
       setMatches(result.matches);
       setStats(result.stats);
       setBusinessDate(result.businessDate);
+      setDataState(result.dataState);
+      setMatchCoverage(result.matchCoverage);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "赛事数据加载失败，请稍后重试");
     } finally { if (!silent) setLoading(false); }
   };
 
-  useEffect(() => { void load("all"); }, []);
+  useEffect(() => { const requestedDate = new URLSearchParams(window.location.search).get("date") ?? undefined; void load("all", requestedDate); }, []);
 
   useEffect(() => {
     if (!businessDate) return;
-    const hasLive = matches.some((item) => item.status === "live");
-    const timer = window.setInterval(() => { void load(mode, businessDate, true); }, hasLive ? 60_000 : 5 * 60_000);
+    const timer = window.setInterval(() => { void load(mode, businessDate, true); }, 60_000);
     return () => window.clearInterval(timer);
-  }, [businessDate, mode, matches.some((item) => item.status === "live")]);
+  }, [businessDate, mode]);
 
   const changeMode = (nextMode: Mode) => {
     if (nextMode === mode || loading) return;
@@ -74,36 +75,29 @@ export function TodayMatches() {
     ["bjd", "北单", stats.beidanCount],
   ];
   const statusOptions: Array<[Status, string]> = [["all", "全部"], ["live", "进行中"], ["upcoming", "未开始"]];
-  const featured = useMemo(() => matches
-    .filter((item) => item.matched && item.dataAvailability?.ai && item.aiScore != null)
-    .sort((a, b) => (b.aiScore ?? 0) - (a.aiScore ?? 0))[0] ?? null, [matches]);
   const leagues = useMemo(() => Array.from(new Set(matches.map((item) => item.league))).sort((a, b) => a.localeCompare(b, "zh-CN")), [matches]);
   const list = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return matches.filter((item) => {
+    const filtered = matches.filter((item) => {
       const statusMatched = status === "all" || item.status === status || (status === "upcoming" && item.status === "matching");
       return statusMatched && (league === "all" || item.league === league) && (!term || item.home.toLowerCase().includes(term) || item.away.toLowerCase().includes(term) || item.league.toLowerCase().includes(term));
     });
-  }, [matches, status, league, query]);
+    if (mode === "jczq") return filtered.sort((a, b) => Number(a.jingcaiCode ?? Number.MAX_SAFE_INTEGER) - Number(b.jingcaiCode ?? Number.MAX_SAFE_INTEGER));
+    if (mode === "bjd") return filtered.sort((a, b) => Number(a.beidanCode ?? Number.MAX_SAFE_INTEGER) - Number(b.beidanCode ?? Number.MAX_SAFE_INTEGER));
+    return filtered.sort((a, b) => String(a.kickoffTimeUtc ?? "").localeCompare(String(b.kickoffTimeUtc ?? "")));
+  }, [matches, status, league, query, mode]);
+  const emptyMessage = dataState === "DATA_INITIALIZING" ? "今日赛事数据正在同步"
+    : dataState === "NO_OFFICIAL_MARKETS" ? "今日暂无官方赛事"
+    : dataState === "SOURCE_ERROR" ? "官方赛事源暂时异常，正在等待安全重试"
+    : "当前筛选条件下暂无赛事";
 
   if (loading && matches.length === 0) return <main className="space-y-4"><div className="h-28 animate-pulse rounded-[20px] border border-white/[0.05] bg-white/[0.025]"/><MatchSkeleton/></main>;
 
   return <main className="space-y-4">
     <header className="flex min-h-[62px] flex-wrap items-end justify-between gap-4">
-      <div><div className="flex items-center gap-2"><h2 className="text-xl font-semibold text-white">今日赛事</h2><span className="flex items-center gap-1.5 rounded-full bg-emerald-400/[0.07] px-2.5 py-1 text-[9px] text-emerald-300"><Radio className="h-3 w-3"/>官方赛事清单</span></div><p className="mt-2 text-[10px] text-slate-500">OfficialMarketEntry 决定赛事身份 · Match 提供状态与数据</p></div>
-      <div className="text-right"><p className="flex items-center justify-end gap-1.5 text-xs text-slate-300"><CalendarDays className="h-3.5 w-3.5 text-cyan-300"/>{businessDate || "--"}</p><p className="mt-1 font-mono text-[9px] text-slate-600">当前 {stats.activeCount} 场 · {stats.liveCount} 场进行中</p></div>
+      <div><div className="flex items-center gap-2"><h2 className="text-xl font-semibold text-white">今日赛事</h2><span className="flex items-center gap-1.5 rounded-full bg-emerald-400/[0.07] px-2.5 py-1 text-[9px] text-emerald-300"><Radio className="h-3 w-3"/>官方赛事</span></div><p className="mt-2 text-[10px] text-slate-500">比赛状态、比分与市场数据将自动更新</p></div>
+      <div className="text-right"><p className="flex items-center justify-end gap-1.5 text-xs text-slate-300"><CalendarDays className="h-3.5 w-3.5 text-cyan-300"/>{businessDate || "--"}</p><p className="mt-1 font-mono text-[9px] text-slate-600">当前 {stats.activeCount} 场 · {stats.liveCount} 场进行中</p><p className="mt-1 font-mono text-[9px] text-amber-300/70">赛事匹配 {matchCoverage.matchedUniqueMatches} / {matchCoverage.officialUniqueMatches} · 待匹配 Entry {matchCoverage.unmatchedEntries}</p></div>
     </header>
-
-    {featured ? <section className="relative overflow-hidden rounded-[20px] border border-emerald-300/18 bg-gradient-to-r from-emerald-400/[0.08] via-[#0a1726]/88 to-cyan-400/[0.03] p-5">
-      <div className="absolute inset-y-6 left-0 w-0.5 bg-emerald-300/70"/>
-      <div className="grid min-w-0 items-center gap-5 md:grid-cols-[150px_minmax(0,1fr)_90px_160px_110px]">
-        <div><p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-300"><Sparkles className="h-4 w-4"/>AI策略机会</p><p className="mt-1 text-[9px] text-slate-500">仅来自已匹配且存在AI分析的官方赛事</p></div>
-        <div className="min-w-0"><p className="truncate text-lg font-semibold text-white">{featured.home} <span className="mx-2 font-mono text-xs text-slate-600">VS</span> {featured.away}</p><p className="mt-1 text-[9px] text-slate-500">{featured.league} · {featured.time}</p></div>
-        <div><p className="text-[9px] text-slate-500">AI评分</p><p className="mt-1 font-mono text-3xl font-semibold text-emerald-300">{featured.aiScore}</p></div>
-        <div><p className="text-[9px] text-slate-500">推荐方向</p><p className="mt-1 text-sm font-semibold text-cyan-200">{featured.recommendation}</p></div>
-        <div className="text-right"><RiskTag level={featured.risk}/><Link href={`/match/${featured.matchId}`} className="mt-3 block text-[10px] text-cyan-300">查看分析 →</Link></div>
-      </div>
-    </section> : <section className="rounded-[20px] border border-white/[0.055] bg-[#091424]/58 px-5 py-7 text-center"><p className="flex items-center justify-center gap-2 text-sm text-slate-400"><Sparkles className="h-4 w-4 text-slate-600"/>暂无符合条件的AI机会</p></section>}
 
     <section className="overflow-hidden rounded-[20px] border border-white/[0.055] bg-[#091424]/58">
       <div className="flex min-h-[62px] flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] px-4 py-3">
@@ -115,7 +109,7 @@ export function TodayMatches() {
 
     {loadError && <div className="rounded-xl border border-red-400/10 bg-red-400/[0.04] px-4 py-3 text-xs text-red-300">{loadError}</div>}
     <div className="relative min-h-[330px]">
-      <section className={`grid gap-4 transition-opacity duration-200 xl:grid-cols-2 ${loading ? "pointer-events-none opacity-35" : "opacity-100"}`}>{list.map((match) => <MatchCard key={match.displayId ?? match.id} match={match}/>)}{list.length === 0 && !loading && <div className="col-span-full rounded-[20px] border border-dashed border-white/[0.07] py-16 text-center text-sm text-slate-600">当前筛选条件下暂无赛事</div>}</section>
+      <section className={`grid gap-4 transition-opacity duration-200 xl:grid-cols-2 ${loading ? "pointer-events-none opacity-35" : "opacity-100"}`}>{list.map((match) => <MatchCard key={match.displayId ?? match.id} match={match}/>)}{list.length === 0 && !loading && <div className="col-span-full rounded-[20px] border border-dashed border-white/[0.07] py-16 text-center text-sm text-slate-500">{emptyMessage}</div>}</section>
       {loading && <div className="absolute inset-x-0 top-0 z-10"><MatchSkeleton/></div>}
     </div>
   </main>;

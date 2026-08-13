@@ -19,6 +19,8 @@ export type SportteryOddsMatch = {
   leagueAllName?: string;
   homeTeamAllName?: string;
   awayTeamAllName?: string;
+  sellStatus?: string;
+  poolList?: Array<{ poolCode?: string; poolStatus?: string }>;
   oddsList?: SportteryOddsItem[];
 };
 
@@ -35,13 +37,14 @@ export class SportteryOddsAdapter {
     const snapshots: OddsSnapshotV2Dto[] = [];
     for (const item of match.oddsList ?? []) {
       if (item.poolCode !== "HAD" && item.poolCode !== "HHAD") continue;
-      const selections = this.selections(item);
-      if (selections.length === 0 || selections.every((selection) => selection.odds === null)) continue;
+      const selling = match.sellStatus === "1" && (match.poolList ?? []).some((pool) => pool.poolCode === item.poolCode && pool.poolStatus !== "NotSelling");
+      const selections = this.selections(item, !selling);
+      if (selections.length !== 3 || selections.some((selection) => selection.odds === null || selection.odds <= 0)) continue;
       const marketKey = item.poolCode === "HAD" ? CanonicalMarketKey.SPORTTERY_HAD : CanonicalMarketKey.SPORTTERY_HHAD;
       const line = item.poolCode === "HHAD" ? normalizeLine(item.goalLine) : normalizeLine(null);
       const sourceUpdatedAt = this.sourceUpdatedAt(item);
       snapshots.push(snapshotWithFreshness({
-        identityKey: identityKey([OddsSourceType.SPORTTERY, "SPORTTERY", OddsPhase.PRE_MATCH, binding.matchId, `OFFICIAL_ENTRY:${binding.id}`, null, marketKey, line.lineKey]),
+        identityKey: identityKey([OddsSourceType.SPORTTERY, "SPORTTERY", OddsPhase.PRE_MATCH, `OFFICIAL_ENTRY:${binding.id}`, marketKey, line.lineKey]),
         matchId: binding.matchId,
         officialMarketEntryId: binding.id,
         fixtureId: binding.matchedFixtureId,
@@ -55,7 +58,13 @@ export class SportteryOddsAdapter {
         ...line,
         capturedAt,
         sourceUpdatedAt,
-        payloadHash: payloadHash(item),
+        payloadHash: payloadHash([...selections].sort((a, b) => a.selectionKey.localeCompare(b.selectionKey)).map((selection) => ({
+          selectionKey: selection.selectionKey,
+          odds: selection.odds,
+          handicap: selection.handicap,
+          suspended: selection.suspended,
+          main: selection.main,
+        }))),
         selections,
       }));
     }
@@ -63,14 +72,20 @@ export class SportteryOddsAdapter {
   }
 
   hasAvailable(item: SportteryOddsItem) {
-    return [item.h, item.d, item.a, item.odds].some((value) => value !== undefined && value !== null && String(value).trim() !== "");
+    if (item.poolCode === "HAD" || item.poolCode === "HHAD") {
+      return [item.h, item.d, item.a].every((value) => {
+        const parsed = nullableNumber(value);
+        return parsed !== null && parsed > 0;
+      });
+    }
+    return nullableNumber(item.odds) !== null && Number(item.odds) > 0;
   }
 
-  private selections(item: SportteryOddsItem): OddsSelectionV2Dto[] {
+  private selections(item: SportteryOddsItem, suspended: boolean): OddsSelectionV2Dto[] {
     return [
-      { selectionKey: "HOME", selectionLabel: "主胜", odds: nullableNumber(item.h), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
-      { selectionKey: "DRAW", selectionLabel: "平", odds: nullableNumber(item.d), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
-      { selectionKey: "AWAY", selectionLabel: "客胜", odds: nullableNumber(item.a), handicap: item.goalLine?.trim() || null, main: null, suspended: null },
+      { selectionKey: "HOME", selectionLabel: "主胜", odds: nullableNumber(item.h), handicap: item.goalLine?.trim() || null, main: null, suspended },
+      { selectionKey: "DRAW", selectionLabel: "平", odds: nullableNumber(item.d), handicap: item.goalLine?.trim() || null, main: null, suspended },
+      { selectionKey: "AWAY", selectionLabel: "客胜", odds: nullableNumber(item.a), handicap: item.goalLine?.trim() || null, main: null, suspended },
     ].filter((selection) => selection.odds !== null);
   }
 

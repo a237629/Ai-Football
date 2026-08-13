@@ -4,6 +4,7 @@ import { DataFreshness, MatchStatus, SyncStatus } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { ProviderFactory, type ActiveProvider } from "../../data-source/provider.factory";
 import { MatchTimeService } from "../../match-time/match-time.service";
+import { liveStatusV2CronEnabled } from "../../../common/scheduler/scheduler-flags";
 
 const MINUTE = 60_000;
 const LIVE_INTERVAL = MINUTE;
@@ -12,6 +13,7 @@ const DISTANT_INTERVAL = 30 * MINUTE;
 const DEGRADED_LIVE_INTERVAL = 5 * MINUTE;
 const STALE_AFTER = 2 * MINUTE;
 const DEFAULT_SAFE_REMAINING = 20;
+const LIVE_STATUS_V2_LOCK_KEY = 17462009;
 
 type SyncOptions = { force?: boolean; liveOnly?: boolean; matchId?: number };
 type Candidate = {
@@ -30,11 +32,24 @@ export class SyncLiveMatchService {
   constructor(private readonly prisma: PrismaService, private readonly factory: ProviderFactory, private readonly time: MatchTimeService) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
-  syncScheduled() { return this.syncLiveMatches(); }
+  syncScheduled() {
+    if (!liveStatusV2CronEnabled()) return { status: "SKIPPED", reason: "LIVE_STATUS_V2_CRON_DISABLED", externalRequests: 0 };
+    return this.syncLiveMatches();
+  }
 
   async syncLiveMatches(options: SyncOptions = {}) {
     if (this.syncing) return { status: "PARTIAL", reason: "previous_sync_running" };
     this.syncing = true;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const lock = await tx.$queryRawUnsafe<Array<{ locked: boolean }>>("SELECT pg_try_advisory_xact_lock($1)::boolean AS locked", LIVE_STATUS_V2_LOCK_KEY);
+        if (!lock[0]?.locked) return { status: "SKIPPED", reason: "LIVE_STATUS_V2_LOCKED", lockKey: LIVE_STATUS_V2_LOCK_KEY, externalRequests: 0 };
+        return this.syncLiveMatchesLocked(options);
+      }, { maxWait: 2_000, timeout: 2 * 60_000 });
+    } finally { this.syncing = false; }
+  }
+
+  private async syncLiveMatchesLocked(options: SyncOptions) {
     const startedAt = Date.now();
     let active: ActiveProvider | null = null;
     try {
@@ -62,6 +77,7 @@ export class SyncLiveMatchService {
       let apiRemaining = active.provider.getApiRemaining?.() ?? latestRemaining;
       let resultStatus: "SUCCESS" | "PARTIAL" | "FAILED" | "LIMIT_REACHED" = "SUCCESS";
       const errors: string[] = [];
+      const observations: Array<{ matchId: number; fixtureId: string; providerStatus: string | null; providerElapsed: number | null; normalizedStatus: string | null }> = [];
 
       if (requested.length > 0) {
         try {
@@ -83,6 +99,8 @@ export class SyncLiveMatchService {
           const normalizedByFixture = new Map([...rowsByFixture.entries()].map(([fixtureId, raw]) => [fixtureId, active!.adapter.normalizeMatch(raw)] as const));
           for (const candidate of requested) {
             const normalized = normalizedByFixture.get(candidate.dataSources[0].externalId);
+            const raw = rowsByFixture.get(candidate.dataSources[0].externalId) as { fixture?: { status?: { short?: string; elapsed?: number | null } } } | undefined;
+            observations.push({ matchId: candidate.id, fixtureId: candidate.dataSources[0].externalId, providerStatus: raw?.fixture?.status?.short ?? null, providerElapsed: raw?.fixture?.status?.elapsed ?? null, normalizedStatus: normalized?.status ?? null });
             if (!normalized) { failedMatches++; await this.markCache(candidate.id); continue; }
             await this.prisma.match.update({
               where: { id: candidate.id },
@@ -131,6 +149,7 @@ export class SyncLiveMatchService {
         apiRemaining,
         duration,
         errors: errors.slice(0, 5),
+        observations,
       };
       await this.writeLog(active, logPayload, resultStatus, requestCount, updatedMatches, failedMatches, apiRemaining, duration);
       this.logger.log(`[LIVE SYNC V2] ${JSON.stringify(logPayload)}`);
@@ -142,7 +161,7 @@ export class SyncLiveMatchService {
       if (active) await this.writeLog(active, { resultStatus, error: message, candidateMatches: 0, requestedMatches: 0, updatedMatches: 0, finishedMatches: 0, failedMatches: 0, duration }, resultStatus, 0, 0, 0, resultStatus === "LIMIT_REACHED" ? 0 : null, duration).catch(() => undefined);
       this.logger.error(`[LIVE SYNC V2] ${message}`);
       return { status: resultStatus, message, candidateMatches: 0, requestedMatches: 0, updatedMatches: 0, finishedMatches: 0, failedMatches: 0, duration };
-    } finally { this.syncing = false; }
+    }
   }
 
   syncMatch(matchId: number) { return this.syncLiveMatches({ force: true, matchId }); }

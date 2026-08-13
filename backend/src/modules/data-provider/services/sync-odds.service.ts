@@ -4,6 +4,7 @@ import { OddsMarketType, Prisma } from "@prisma/client";
 import { PrismaService } from "../../../prisma/prisma.service";
 import { ProviderFactory, type ActiveProvider } from "../../data-source/provider.factory";
 import type { OddsDTO } from "../normalized";
+import { externalSchedulersDisabled } from "../../../common/scheduler/scheduler-flags";
 
 @Injectable()
 export class SyncOddsService {
@@ -12,6 +13,11 @@ export class SyncOddsService {
   constructor(private readonly factory: ProviderFactory, private readonly prisma: PrismaService) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
+  syncScheduled() {
+    if (externalSchedulersDisabled()) return { status: "SKIPPED", reason: "EXTERNAL_SCHEDULERS_DISABLED", externalRequests: 0 };
+    return this.syncOdds();
+  }
+
   async syncOdds() {
     const startedAt = Date.now();
     let active: ActiveProvider | null = null;

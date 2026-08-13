@@ -1,2 +1,2 @@
-import { ComingSoon } from "@/components/layout/ComingSoon";
-export default function Page() { return <ComingSoon title="个人资料" />; }
+import { ProfileInfoPage } from "@/components/profile/ProfileInfoPage";
+export default function Page() { return <ProfileInfoPage/>; }
