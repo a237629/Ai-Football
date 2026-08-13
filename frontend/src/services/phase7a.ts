@@ -59,7 +59,7 @@ export type Challenge = {
 };
 
 export type MembershipTier = { plan:"FREE"|"PRO"|"PRO_PLUS";displayName:string;positioning:string;monthly:number;yearly:number;monthlyProductCode:string;yearlyProductCode:string;yearlySavings:number;features:readonly string[] };
-export type MembershipCatalog = { products:Array<{code:string;plan:string;displayName:string;amount:number;price:number;currency:string;billingPeriod:string;savings:number}>;tiers:Record<"FREE"|"PRO"|"PRO_PLUS",MembershipTier>;paymentEnabled:false;sandboxPaymentEnabled:true;disclaimer:string };
+export type MembershipCatalog = { products:Array<{code:string;plan:string;displayName:string;amount:number;price:number;currency:string;billingPeriod:string;savings:number;purchaseEnabled:boolean}>;tiers:Record<"FREE"|"PRO"|"PRO_PLUS",MembershipTier>;paymentEnabled:boolean;sandboxPaymentEnabled:boolean;paymentMode:"SANDBOX"|"ALIPAY_MANUAL";disclaimer:string };
 export type PersonalChallengeSummary = { id: string; name: string; initialBalance: number; currentBalance: number; cumulativeProfitLoss: number; roi: number; day: number; durationDays: number; todayStatus: string };
 export type MembershipOverview = { tier: "FREE" | "PRO" | "PRO_PLUS"; startedAt: string | null; expiresAt: string | null; daysRemaining: number | null; entitlements: Record<string, boolean>; personalChallenge: PersonalChallengeSummary | null };
 export type CommercialSubscription = { id:string;plan:"PRO"|"PRO_PLUS";status:string;productCode:string|null;currentPeriodStart:string;currentPeriodEnd:string;cancelAtPeriodEnd:boolean;cancelledAt:string|null;sourcePaymentProvider:string };
@@ -78,7 +78,7 @@ export async function getPublicChallenge() { const endpoint = authenticated() ? 
 export async function getTradingSummary() { const { data } = await http.get<Record<string, number | string | object>>("/trading-lab/summary"); return data; }
 export async function getExperiments() { const { data } = await http.get<{ count: number; data: Array<Record<string, unknown>> }>("/trading-lab/me/experiments"); return data; }
 export async function getMembership() { const { data } = await http.get<MembershipCatalog>("/membership"); return data; }
-export async function createSubscriptionOrder(productCode:string,amount?:number){const{data}=await http.post<{orderNo:string;amount:number;price:number;status:string;clientAmountIgnored:boolean}>("/api/subscriptions/orders",{productCode,amount});return data;}
+export async function createSubscriptionOrder(productCode:string){const{data}=await http.post<{orderNo:string;amount:number;price:number;status:string}>("/api/subscriptions/orders",{productCode});return data;}
 export async function sandboxPaySubscription(orderNo:string){const{data}=await http.post<{membership:{plan:"FREE"|"PRO"|"PRO_PLUS"};upgrade:{previousPlan:string;newPlan:string}}>(`/api/subscriptions/orders/${orderNo}/sandbox-pay`,{});return data;}
 export async function getCommercialOverview(){const{data}=await http.get<CommercialOverview>("/api/subscription/me");return data;}
 export async function getSubscriptionOrders(){const{data}=await http.get<CommercialOrder[]>("/api/subscription/orders");return data;}

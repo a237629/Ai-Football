@@ -1,5 +1,5 @@
 import { Global, Module } from "@nestjs/common";
-import { SandboxPaymentController, SubscriptionAliasController, SubscriptionProductController, SubscriptionController } from "./commercial.controller";
+import { AdminManualPaymentController, AdminPaymentQrController, ManualPaymentController, SandboxPaymentController, SubscriptionAliasController, SubscriptionProductController, SubscriptionController } from "./commercial.controller";
 import { SubscriptionProductService } from "./subscription-product.service";
 import { EntitlementService } from "./entitlement.service";
 import { SubscriptionUpgradeService } from "./subscription-upgrade.service";
@@ -7,7 +7,12 @@ import { SandboxSubscriptionService } from "./sandbox-subscription.service";
 import { OrderStateMachine } from "./order-state-machine.service";
 import { MembershipProjectionService } from "./membership-projection.service";
 import { SubscriptionLifecycleService } from "./subscription-lifecycle.service";
+import { AdminGuard } from "./admin.guard";
+import { ManualAlipayPaymentAdapter } from "./manual-alipay-payment.service";
+import { PaymentAssetStorageService } from "./payment-asset-storage.service";
+import { AdminConsoleController } from "./admin-console.controller";
+import { AdminConsoleService } from "./admin-console.service";
 
 @Global()
-@Module({ controllers: [SubscriptionProductController, SubscriptionController, SubscriptionAliasController, SandboxPaymentController], providers: [SubscriptionProductService, EntitlementService, SubscriptionUpgradeService, SandboxSubscriptionService, OrderStateMachine, MembershipProjectionService, SubscriptionLifecycleService], exports: [SubscriptionProductService, EntitlementService, SubscriptionUpgradeService, SandboxSubscriptionService, OrderStateMachine, MembershipProjectionService, SubscriptionLifecycleService] })
+@Module({ controllers: [SubscriptionProductController, SubscriptionController, SubscriptionAliasController, SandboxPaymentController, ManualPaymentController, AdminManualPaymentController, AdminPaymentQrController, AdminConsoleController], providers: [SubscriptionProductService, EntitlementService, SubscriptionUpgradeService, SandboxSubscriptionService, OrderStateMachine, MembershipProjectionService, SubscriptionLifecycleService, ManualAlipayPaymentAdapter, PaymentAssetStorageService, AdminGuard, AdminConsoleService], exports: [SubscriptionProductService, EntitlementService, SubscriptionUpgradeService, SandboxSubscriptionService, OrderStateMachine, MembershipProjectionService, SubscriptionLifecycleService, ManualAlipayPaymentAdapter, AdminConsoleService] })
 export class CommercialModule {}

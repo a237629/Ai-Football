@@ -21,5 +21,7 @@ export const config = {
     "/profile/:path*",
     "/favorites/:path*",
     "/follows/:path*",
+    "/payment/:path*",
+    "/admin/:path*",
   ],
 };

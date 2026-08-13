@@ -11,6 +11,8 @@ coverage/
 .chrome-network/
 .chrome-shot/
 screenshots/
+runtime-logs/
+backend/public/uploads/payment-qrcodes/
 
 # Local databases and compiler caches
 *.db

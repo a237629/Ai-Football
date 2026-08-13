@@ -121,6 +121,10 @@ model User {
   subscriptionOrders    SubscriptionOrder[]
   subscriptionUpgrades  SubscriptionUpgrade[]
   subscriptionAuditLogs SubscriptionAuditLog[]
+  manualPaymentConfirmations ManualPaymentConfirmation[] @relation("ManualPaymentUser")
+  manualPaymentIssues        ManualPaymentIssue[]
+  manualRefundConfirmations  ManualRefundConfirmation[]  @relation("ManualRefundUser")
+  paymentAdminActions        PaymentAdminAction[]         @relation("PaymentAdminActor")
 }
 
 model Membership {
@@ -153,6 +157,7 @@ model SubscriptionProduct {
   updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
   subscriptions Subscription[]
   orders        SubscriptionOrder[]
+  paymentQrCodes PaymentQrCode[]
 
   @@index([plan, active, sortOrder])
   @@map("subscription_product")
@@ -197,7 +202,13 @@ model SubscriptionOrder {
   status           String                @default("CREATED")
   commercialAction String                @default("PURCHASE")
   expiresAt        DateTime?             @db.Timestamptz(3)
-  refundedAt       DateTime?             @db.Timestamptz(3)
+    refundedAt       DateTime?             @db.Timestamptz(3)
+    paymentProvider  String                @default("SANDBOX")
+    paymentQrCodeId  Int?
+    submittedAt      DateTime?             @db.Timestamptz(3)
+    lastReviewedAt   DateTime?             @db.Timestamptz(3)
+    reviewCount      Int                   @default(0)
+    conflictStatus   String?
   version          Int                   @default(0)
   sandbox          Boolean               @default(true)
   paidAt           DateTime?             @db.Timestamptz(3)
@@ -207,10 +218,94 @@ model SubscriptionOrder {
   product          SubscriptionProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
   subscription     Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
   events           PaymentEvent[]
-  upgrades         SubscriptionUpgrade[]
+    upgrades         SubscriptionUpgrade[]
+    paymentQrCode    PaymentQrCode?        @relation(fields: [paymentQrCodeId], references: [id], onDelete: SetNull)
+    manualConfirmation ManualPaymentConfirmation?
+    manualIssues     ManualPaymentIssue[]
+    manualRefunds    ManualRefundConfirmation[]
+    paymentAdminActions PaymentAdminAction[]
 
   @@index([userId, status, createdAt])
   @@map("subscription_order")
+}
+
+model PaymentQrCode {
+  id        Int                 @id @default(autoincrement())
+  provider  String              @default("ALIPAY_MANUAL")
+  productId Int
+  amount    Int
+  currency  String              @default("CNY")
+  imageUrl  String
+  status    String              @default("STANDBY")
+  priority  Int                 @default(0)
+  createdAt DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime            @updatedAt @db.Timestamptz(3)
+  product   SubscriptionProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  orders    SubscriptionOrder[]
+
+  @@index([provider, productId, status, priority])
+  @@map("payment_qr_code")
+}
+
+model ManualPaymentConfirmation {
+  id          BigInt            @id @default(autoincrement())
+  orderId     BigInt            @unique
+  userId      Int
+  amount      Int
+  confirmedBy Int
+  confirmedAt DateTime          @default(now()) @db.Timestamptz(3)
+  order       SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User              @relation("ManualPaymentUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([confirmedBy, confirmedAt])
+  @@map("manual_payment_confirmation")
+}
+
+model ManualPaymentIssue {
+  id        BigInt            @id @default(autoincrement())
+  orderId   BigInt
+  userId    Int
+  type      String
+  status    String            @default("OPEN")
+  notes     String?
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+  order     SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status, createdAt])
+  @@map("manual_payment_issue")
+}
+
+model ManualRefundConfirmation {
+  id          BigInt            @id @default(autoincrement())
+  orderId     BigInt
+  userId      Int
+  amount      Int
+  reason      String
+  confirmedBy Int
+  confirmedAt DateTime          @default(now()) @db.Timestamptz(3)
+  notes       String?
+  order       SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User              @relation("ManualRefundUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, confirmedAt])
+  @@map("manual_refund_confirmation")
+}
+
+model PaymentAdminAction {
+  id          BigInt            @id @default(autoincrement())
+  adminUserId Int
+  orderId     BigInt?
+  action      String
+  context     Json?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  admin       User              @relation("PaymentAdminActor", fields: [adminUserId], references: [id], onDelete: Restrict)
+  order       SubscriptionOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([adminUserId, action, createdAt])
+  @@index([orderId, createdAt])
+  @@map("payment_admin_action")
 }
 
 model PaymentEvent {
