@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { XMLParser } from "fast-xml-parser";
 import type { OfficialMarketMatchInput } from "../dto/official-market-match.input";
-import type { OfficialMarketProvider, OfficialMarketSnapshotPayload } from "./official-market.provider";
+import type { OfficialMarketFetchInfo, OfficialMarketProvider, OfficialMarketSnapshotPayload } from "./official-market.provider";
 
 type XmlNode = Record<string, unknown>;
 
@@ -12,12 +12,14 @@ export class BeijingDanchangProvider implements OfficialMarketProvider {
   private cachedAt = 0;
   private etag = "";
   private lastModified = "";
+  private fetchInfo: OfficialMarketFetchInfo | null = null;
 
   async fetchMatches(businessDate: string): Promise<OfficialMarketMatchInput[]> {
     const rawPayload = await this.request();
     this.snapshot = { source: this.url, rawPayload };
     const payload = new XMLParser({ ignoreAttributes: false, parseTagValue: false, trimValues: true }).parse(rawPayload) as XmlNode;
     const info = this.object(payload.info);
+    if (Object.keys(info).length === 0) throw new Error("PARSE_ERROR: Beijing Danchang payload is missing info");
     const gameinfos = this.object(info.gameinfos);
     const periodNumber = this.text(this.object(gameinfos.thisDraw).no);
     const matches = [...this.extractItems(this.object(info.matches)), ...this.extractItems(this.object(info.matchesp))];
@@ -42,10 +44,12 @@ export class BeijingDanchangProvider implements OfficialMarketProvider {
         saleStatus: this.text(item.matchstopstate).includes("已开奖") ? "FINISHED" : "ON_SALE",
       });
     }
+    this.fetchInfo = { feedMatches: matches.length, businessWindowMatches: unique.size };
     return [...unique.values()];
   }
 
   getLastSnapshot() { return this.snapshot; }
+  getLastFetchInfo() { return this.fetchInfo; }
 
   private extractItems(container: XmlNode) {
     const matchInfo = this.array(container.matchInfo);

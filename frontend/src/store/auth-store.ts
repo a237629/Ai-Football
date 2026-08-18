@@ -5,7 +5,9 @@ export type AuthUser = {
   id: number;
   phone: string;
   nickname: string | null;
+  username: string;
   avatar: string | null;
+  gender: "UNKNOWN" | "MALE" | "FEMALE";
   role: string;
   status: string;
   phoneVerified: boolean;
@@ -18,6 +20,7 @@ type AuthState = {
   userInfo: AuthUser | null;
   isAuthenticated: boolean;
   setAuth: (token: string, userInfo: AuthUser) => void;
+  updateUser: (userInfo: AuthUser) => void;
   logout: () => void;
 };
 
@@ -40,6 +43,7 @@ export const useAuthStore = create<AuthState>()(
         setAuthCookie(token);
         set({ token, userInfo, isAuthenticated: true });
       },
+      updateUser: (userInfo) => set({ userInfo }),
       logout: () => {
         window.localStorage.removeItem("football-lab-token");
         clearAuthCookie();

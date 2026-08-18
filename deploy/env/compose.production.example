@@ -1,0 +1,10 @@
+DOMAIN=example.com
+PUBLIC_API_URL=https://api.example.com
+RELEASE_TAG=v0.9.0-beta
+DATABASE_MODE=docker
+BACKEND_ENV_FILE=/opt/kicklens/env/backend.env
+POSTGRES_DB=kicklens
+POSTGRES_USER=kicklens
+POSTGRES_PASSWORD=GENERATE_ON_SERVER_DO_NOT_COMMIT
+POSTGRES_DATA_DIR=/opt/kicklens/data/postgres
+UPLOADS_DIR=/opt/kicklens/data/uploads

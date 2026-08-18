@@ -1,2 +1,2 @@
-import { ComingSoon } from "@/components/layout/ComingSoon";
-export default function Page() { return <ComingSoon title="安全设置" />; }
+import { SecuritySettingsPage } from "@/components/profile/SecuritySettingsPage";
+export default function Page() { return <SecuritySettingsPage/>; }

@@ -1,0 +1,16 @@
+"use client";
+
+import * as Popover from "@radix-ui/react-popover";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { DayPicker } from "react-day-picker";
+import { zhCN } from "date-fns/locale";
+import { format, parseISO } from "date-fns";
+import { cn } from "@/lib/utils";
+
+export function AppDatePicker({ value, onChange, ariaLabel = "选择赛事业务日", className }: { value: string; onChange: (value: string) => void; ariaLabel?: string; className?: string }) {
+  const selected = value ? parseISO(value) : undefined;
+  return <Popover.Root><Popover.Trigger aria-label={ariaLabel} className={cn("flex h-10 min-w-0 items-center gap-2 rounded-xl border border-white/[0.08] bg-[#081523] px-3 text-[11px] text-slate-200 outline-none transition-colors hover:border-cyan-300/20 focus-visible:ring-2 focus-visible:ring-cyan-300/30", className)}><CalendarDays className="h-3.5 w-3.5 shrink-0 text-cyan-300"/><span className="truncate">{selected ? format(selected, "yyyy年M月d日") : "选择业务日"}</span></Popover.Trigger><Popover.Portal><Popover.Content sideOffset={6} collisionPadding={10} align="start" className="z-[100] w-[min(330px,calc(100vw-20px))] rounded-2xl border border-white/[0.1] bg-[#081523] p-3 text-slate-200 shadow-2xl shadow-black/50 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:animate-in data-[state=open]:fade-in data-[state=open]:slide-in-from-top-1">
+    <DayPicker mode="single" locale={zhCN} weekStartsOn={1} selected={selected} onSelect={(day) => day && onChange(format(day, "yyyy-MM-dd"))} formatters={{ formatCaption: (month) => format(month, "yyyy年M月", { locale: zhCN }), formatWeekdayName: (day) => "一二三四五六日"[(day.getDay() + 6) % 7] }} components={{ Chevron: ({ orientation }) => orientation === "left" ? <ChevronLeft className="h-4 w-4"/> : <ChevronRight className="h-4 w-4"/> }} classNames={{ months: "w-full", month: "w-full", month_caption: "relative flex h-9 items-center justify-center text-sm font-medium", nav: "absolute inset-x-3 top-3 flex justify-between", button_previous: "grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/[0.06]", button_next: "grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white/[0.06]", month_grid: "mt-2 w-full border-collapse", weekdays: "grid grid-cols-7", weekday: "py-2 text-center text-[10px] font-normal text-slate-600", week: "mt-1 grid grid-cols-7", day: "grid place-items-center", day_button: "grid h-9 w-9 place-items-center rounded-lg text-[11px] text-slate-300 transition-colors hover:bg-cyan-300/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/30", selected: "[&>button]:bg-cyan-300 [&>button]:text-slate-950 [&>button]:hover:bg-cyan-200", today: "[&>button]:border [&>button]:border-cyan-300/30", outside: "opacity-25" }}/>
+    <div className="mt-2 flex justify-between border-t border-white/[0.06] pt-3"><button type="button" onClick={() => onChange(format(new Date(), "yyyy-MM-dd"))} className="rounded-lg px-3 py-2 text-[10px] text-cyan-200 hover:bg-cyan-300/[0.07]">今天</button><button type="button" onClick={() => onChange("")} className="rounded-lg px-3 py-2 text-[10px] text-slate-500 hover:bg-white/[0.04]">清除</button></div>
+  </Popover.Content></Popover.Portal></Popover.Root>;
+}

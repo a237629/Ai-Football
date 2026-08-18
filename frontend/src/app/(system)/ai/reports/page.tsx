@@ -1,2 +1,2 @@
-import { ComingSoon } from "@/components/layout/ComingSoon";
-export default function Page() { return <ComingSoon title="复盘报告" />; }
+import { DailyAIReportPage } from "@/components/reports/DailyAIReportPage";
+export default function Page() { return <DailyAIReportPage/>; }

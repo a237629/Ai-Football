@@ -67,6 +67,12 @@ enum MatchNewsType {
   NEWS
 }
 
+enum PlayerAvailabilityType {
+  INJURY
+  SUSPENSION
+  UNKNOWN
+}
+
 enum DataProviderType {
   MOCK
   API_FOOTBALL
@@ -74,32 +80,497 @@ enum DataProviderType {
   CUSTOM
 }
 
+enum OddsV2SourceType {
+  SPORTTERY
+  BOOKMAKER
+  LIVE_AGGREGATED
+}
+
+enum OddsV2Phase {
+  PRE_MATCH
+  LIVE
+}
+
 model User {
-  id              Int             @id @default(autoincrement())
-  phone           String          @unique
-  passwordHash    String
-  nickname        String?
-  avatar          String?
-  role            String          @default("USER")
-  status          String          @default("ACTIVE")
-  phoneVerified   Boolean         @default(false)
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  favorites       UserFavorite[]
-  favoriteMatches FavoriteMatch[]
-  matchFollows    MatchFollow[]
+  id                         Int                         @id @default(autoincrement())
+  phone                      String                      @unique
+  passwordHash               String
+  nickname                   String?
+  username                   String                      @unique
+  avatar                     String?
+  gender                     String                      @default("UNKNOWN")
+  role                       String                      @default("USER")
+  cohort                     String                      @default("NORMAL")
+  status                     String                      @default("ACTIVE")
+  phoneVerified              Boolean                     @default(false)
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  favorites                  UserFavorite[]
+  favoriteMatches            FavoriteMatch[]
+  matchFollows               MatchFollow[]
+  membershipTier             String                      @default("FREE")
+  membershipExpiresAt        DateTime?                   @db.Timestamptz(3)
+  aiChallenges               AIChallenge[]
+  tradingExperiments         TradingExperiment[]
+  membership                 Membership?
+  userEvents                 UserEvent[]
+  aiHistory                  UserAIHistory[]
+  quotas                     UserQuota[]
+  dailyTasks                 DailyTask[]
+  notifications              Notification[]
+  subscriptions              Subscription[]
+  subscriptionOrders         SubscriptionOrder[]
+  subscriptionUpgrades       SubscriptionUpgrade[]
+  subscriptionAuditLogs      SubscriptionAuditLog[]
+  manualPaymentConfirmations ManualPaymentConfirmation[] @relation("ManualPaymentUser")
+  manualPaymentIssues        ManualPaymentIssue[]
+  manualRefundConfirmations  ManualRefundConfirmation[]  @relation("ManualRefundUser")
+  paymentAdminActions        PaymentAdminAction[]        @relation("PaymentAdminActor")
+  commercialAnalyticsEvents  CommercialAnalyticsEvent[]
+  betaFeedback               BetaFeedback[]
+}
+
+model Membership {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @unique
+  plan      String    @default("FREE")
+  status    String    @default("ACTIVE")
+  expireAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([plan, status, expireAt])
+  @@map("membership")
+}
+
+model SubscriptionProduct {
+  id             Int                 @id @default(autoincrement())
+  code           String              @unique
+  plan           String
+  displayName    String
+  positioning    String
+  amount         Int
+  currency       String              @default("CNY")
+  billingPeriod  String
+  entitlements   Json
+  active         Boolean             @default(true)
+  sortOrder      Int                 @default(0)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  subscriptions  Subscription[]
+  orders         SubscriptionOrder[]
+  paymentQrCodes PaymentQrCode[]
+
+  @@index([plan, active, sortOrder])
+  @@map("subscription_product")
+}
+
+model Subscription {
+  id                    BigInt              @id @default(autoincrement())
+  userId                Int
+  productId             Int
+  orderId               BigInt?
+  lastOrderId           BigInt?
+  plan                  String
+  status                String              @default("ACTIVE")
+  startsAt              DateTime            @db.Timestamptz(3)
+  endsAt                DateTime            @db.Timestamptz(3)
+  currentPeriodStart    DateTime            @db.Timestamptz(3)
+  currentPeriodEnd      DateTime            @db.Timestamptz(3)
+  cancelAtPeriodEnd     Boolean             @default(false)
+  cancelledAt           DateTime?           @db.Timestamptz(3)
+  sourcePaymentProvider String              @default("SANDBOX")
+  sandbox               Boolean             @default(true)
+  createdAt             DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime            @updatedAt @db.Timestamptz(3)
+  user                  User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product               SubscriptionProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  orders                SubscriptionOrder[]
+
+  @@index([userId, status, currentPeriodEnd])
+  @@index([plan, status, endsAt])
+  @@map("subscription")
+}
+
+model SubscriptionOrder {
+  id                        BigInt                     @id @default(autoincrement())
+  orderNo                   String                     @unique
+  userId                    Int
+  productId                 Int
+  subscriptionId            BigInt?
+  amount                    Int
+  clientAmount              Int?
+  currency                  String
+  status                    String                     @default("CREATED")
+  commercialAction          String                     @default("PURCHASE")
+  expiresAt                 DateTime?                  @db.Timestamptz(3)
+  refundedAt                DateTime?                  @db.Timestamptz(3)
+  paymentProvider           String                     @default("SANDBOX")
+  paymentQrCodeId           Int?
+  submittedAt               DateTime?                  @db.Timestamptz(3)
+  lastReviewedAt            DateTime?                  @db.Timestamptz(3)
+  reviewCount               Int                        @default(0)
+  conflictStatus            String?
+  version                   Int                        @default(0)
+  sandbox                   Boolean                    @default(true)
+  paidAt                    DateTime?                  @db.Timestamptz(3)
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime                   @updatedAt @db.Timestamptz(3)
+  user                      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product                   SubscriptionProduct        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  subscription              Subscription?              @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  events                    PaymentEvent[]
+  upgrades                  SubscriptionUpgrade[]
+  paymentQrCode             PaymentQrCode?             @relation(fields: [paymentQrCodeId], references: [id], onDelete: SetNull)
+  manualConfirmation        ManualPaymentConfirmation?
+  manualIssues              ManualPaymentIssue[]
+  manualRefunds             ManualRefundConfirmation[]
+  paymentAdminActions       PaymentAdminAction[]
+  commercialAnalyticsEvents CommercialAnalyticsEvent[]
+
+  @@index([userId, status, createdAt])
+  @@map("subscription_order")
+}
+
+model PaymentQrCode {
+  id        Int                 @id @default(autoincrement())
+  provider  String              @default("ALIPAY_MANUAL")
+  productId Int
+  amount    Int
+  currency  String              @default("CNY")
+  imageUrl  String
+  status    String              @default("STANDBY")
+  priority  Int                 @default(0)
+  isTest    Boolean             @default(false)
+  createdAt DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime            @updatedAt @db.Timestamptz(3)
+  product   SubscriptionProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  orders    SubscriptionOrder[]
+
+  @@index([provider, productId, status, priority])
+  @@map("payment_qr_code")
+}
+
+model CommercialAnalyticsEvent {
+  id          BigInt             @id @default(autoincrement())
+  userId      Int?
+  event       String
+  productCode String?
+  orderId     BigInt?
+  dedupeKey   String             @unique
+  metadata    Json?
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  user        User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  order       SubscriptionOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([event, createdAt])
+  @@index([userId, event, createdAt])
+  @@index([productCode, event, createdAt])
+  @@map("commercial_analytics_event")
+}
+
+model ManualPaymentConfirmation {
+  id          BigInt            @id @default(autoincrement())
+  orderId     BigInt            @unique
+  userId      Int
+  amount      Int
+  confirmedBy Int
+  confirmedAt DateTime          @default(now()) @db.Timestamptz(3)
+  order       SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User              @relation("ManualPaymentUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([confirmedBy, confirmedAt])
+  @@map("manual_payment_confirmation")
+}
+
+model ManualPaymentIssue {
+  id        BigInt            @id @default(autoincrement())
+  orderId   BigInt
+  userId    Int
+  type      String
+  status    String            @default("OPEN")
+  notes     String?
+  createdAt DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime          @updatedAt @db.Timestamptz(3)
+  order     SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status, createdAt])
+  @@map("manual_payment_issue")
+}
+
+model ManualRefundConfirmation {
+  id          BigInt            @id @default(autoincrement())
+  orderId     BigInt
+  userId      Int
+  amount      Int
+  reason      String
+  confirmedBy Int
+  confirmedAt DateTime          @default(now()) @db.Timestamptz(3)
+  notes       String?
+  order       SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User              @relation("ManualRefundUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, confirmedAt])
+  @@map("manual_refund_confirmation")
+}
+
+model PaymentAdminAction {
+  id          BigInt             @id @default(autoincrement())
+  adminUserId Int
+  orderId     BigInt?
+  action      String
+  context     Json?
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  admin       User               @relation("PaymentAdminActor", fields: [adminUserId], references: [id], onDelete: Restrict)
+  order       SubscriptionOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([adminUserId, action, createdAt])
+  @@index([orderId, createdAt])
+  @@map("payment_admin_action")
+}
+
+model BetaOperationalIncident {
+  id               BigInt    @id @default(autoincrement())
+  fingerprint      String    @unique
+  type             String
+  severity         String
+  status           String    @default("OPEN")
+  title            String
+  message          String
+  details          Json?
+  detectedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  acknowledgedAt   DateTime? @db.Timestamptz(3)
+  acknowledgedBy   Int?
+  resolvedAt       DateTime? @db.Timestamptz(3)
+  resolvedBy       Int?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status, severity, detectedAt])
+  @@map("beta_operational_incident")
+}
+
+model DailyBetaOperationsSnapshot {
+  id          BigInt   @id @default(autoincrement())
+  date        String   @unique
+  metrics     Json
+  healthLevel String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("daily_beta_operations_snapshot")
+}
+
+model BetaFeedback {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int
+  category  String
+  message   String
+  page      String?
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("beta_feedback")
+}
+
+model ApplicationHttpError {
+  id         BigInt   @id @default(autoincrement())
+  method     String
+  path       String
+  statusCode Int
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([occurredAt, statusCode])
+  @@map("application_http_error")
+}
+
+model PaymentEvent {
+  id          BigInt            @id @default(autoincrement())
+  provider    String            @default("SANDBOX")
+  eventId     String
+  orderId     BigInt
+  eventType   String
+  payload     Json
+  processed   Boolean           @default(false)
+  processedAt DateTime?         @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  order       SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, eventId])
+  @@index([orderId, eventType])
+  @@map("payment_event")
+}
+
+model SubscriptionUpgrade {
+  id                BigInt            @id @default(autoincrement())
+  userId            Int
+  orderId           BigInt
+  previousPlan      String
+  newPlan           String
+  previousPeriodEnd DateTime?         @db.Timestamptz(3)
+  newPeriodEnd      DateTime?         @db.Timestamptz(3)
+  upgradeAt         DateTime          @default(now()) @db.Timestamptz(3)
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order             SubscriptionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([userId, upgradeAt])
+  @@map("subscription_upgrade")
+}
+
+model SubscriptionAuditLog {
+  id             BigInt   @id @default(autoincrement())
+  userId         Int
+  subscriptionId BigInt?
+  orderId        BigInt?
+  action         String
+  previousState  Json?
+  newState       Json?
+  context        Json?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, action, createdAt])
+  @@index([subscriptionId, createdAt])
+  @@index([orderId, createdAt])
+  @@map("subscription_audit_log")
+}
+
+model UserEvent {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int?
+  eventType String
+  targetId  String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([eventType, targetId, createdAt])
+  @@index([userId, eventType, createdAt])
+  @@map("user_event")
+}
+
+model DailyAIReport {
+  id           BigInt   @id @default(autoincrement())
+  businessDate String   @unique
+  summary      String
+  topMatches   Json
+  riskSummary  Json
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("daily_ai_report")
+}
+
+model AIReview {
+  id                 BigInt   @id @default(autoincrement())
+  aggregatedMatchId  Int      @unique
+  predictionSnapshot Json
+  actualResult       Json?
+  review             String
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("ai_review")
+}
+
+model UserAIHistory {
+  id                BigInt   @id @default(autoincrement())
+  userId            Int
+  aggregatedMatchId Int
+  action            String
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, action, createdAt])
+  @@index([aggregatedMatchId, createdAt])
+  @@map("user_ai_history")
+}
+
+model UserQuota {
+  id            BigInt   @id @default(autoincrement())
+  userId        Int
+  date          String
+  analysisCount Int      @default(0)
+  reviewCount   Int      @default(0)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+  @@index([date])
+  @@map("user_quota")
+}
+
+model DailyTask {
+  id           BigInt    @id @default(autoincrement())
+  taskType     String
+  userId       Int
+  businessDate String
+  status       String    @default("PENDING")
+  reward       String
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt  DateTime? @db.Timestamptz(3)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, businessDate, taskType])
+  @@index([userId, status, businessDate])
+  @@map("daily_task")
+}
+
+model Notification {
+  id         BigInt   @id @default(autoincrement())
+  userId     Int
+  type       String
+  title      String
+  content    String
+  readStatus String   @default("UNREAD")
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readStatus, createdAt])
+  @@map("notification")
 }
 
 model Team {
-  id          Int     @id @default(autoincrement())
-  name        String  @unique
-  logo        String?
-  logoUrl     String?
-  country     String
-  ranking     Int?
-  homeMatches Match[] @relation("HomeTeam")
-  awayMatches Match[] @relation("AwayTeam")
-  aliases     TeamAlias[]
+  id                 Int                  @id @default(autoincrement())
+  name               String               @unique
+  logo               String?
+  logoUrl            String?
+  country            String
+  ranking            Int?
+  homeMatches        Match[]              @relation("HomeTeam")
+  awayMatches        Match[]              @relation("AwayTeam")
+  aliases            TeamAlias[]
+  providerSources    TeamDataSource[]
+  leagueStandings    LeagueStanding[]
+  playerAvailability PlayerAvailability[]
+  officialAssets     OfficialTeamAsset[]
+}
+
+model TeamDataSource {
+  id             Int      @id @default(autoincrement())
+  teamId         Int
+  providerName   String
+  externalId     String
+  verified       Boolean  @default(false)
+  evidenceType   String
+  evidence       String?
+  sourceLeagueId Int?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+  team           Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([providerName, externalId])
+  @@unique([teamId, providerName])
+  @@index([providerName, verified])
+  @@index([teamId])
+  @@map("team_data_source")
 }
 
 model TeamAlias {
@@ -112,57 +583,91 @@ model TeamAlias {
   source          String
   verified        Boolean  @default(false)
   confidence      Int      @default(0)
+  leagueId        Int?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   team            Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
 
   @@unique([teamId, normalizedAlias])
   @@index([normalizedAlias, verified])
+  @@index([normalizedAlias, leagueId, verified])
   @@index([apiTeamId])
   @@map("team_alias")
 }
 
+model OfficialTeamAsset {
+  id                     BigInt    @id @default(autoincrement())
+  businessDate           String
+  officialName           String
+  normalizedOfficialName String
+  leagueName             String
+  normalizedLeagueName   String
+  canonicalTeamId        Int?
+  providerTeamId         String?
+  logoUrl                String?
+  source                 String
+  status                 String    @default("PENDING")
+  blockingReason         String?
+  verifiedAt             DateTime? @db.Timestamptz(3)
+  lastCheckedAt          DateTime  @default(now()) @db.Timestamptz(3)
+  retryCount             Int       @default(0)
+  team                   Team?     @relation(fields: [canonicalTeamId], references: [id], onDelete: SetNull)
+
+  @@unique([businessDate, normalizedOfficialName, normalizedLeagueName])
+  @@index([businessDate, status])
+  @@index([canonicalTeamId])
+  @@index([providerTeamId])
+  @@map("official_team_asset")
+}
+
 model Match {
-  id                  Int             @id @default(autoincrement())
-  league              String
-  leagueId            Int?
-  competitionId       Int?
-  competitionCategory String?
-  competitionNameZh   String?
-  homeTeamId          Int
-  awayTeamId          Int
-  matchTimeUTC        DateTime
-  status              MatchStatus     @default(SCHEDULED)
-  homeScore           Int             @default(0)
-  awayScore           Int             @default(0)
-  minute              Int?
-  statusDetail        String?
-  halftimeHomeScore   Int?
-  halftimeAwayScore   Int?
-  extraTimeHomeScore  Int?
-  extraTimeAwayScore  Int?
-  penaltyHomeScore    Int?
-  penaltyAwayScore    Int?
-  lastLiveSyncAt      DateTime?
-  dataFreshness       DataFreshness   @default(UNKNOWN)
-  leagueNameZh        String?
-  homeTeamNameZh      String?
-  awayTeamNameZh      String?
-  homeTeamLogo        String?
-  awayTeamLogo        String?
-  homeTeam            Team            @relation("HomeTeam", fields: [homeTeamId], references: [id])
-  awayTeam            Team            @relation("AwayTeam", fields: [awayTeamId], references: [id])
-  odds                Odds[]
-  oddsHistory         OddsHistory[]
-  handicaps           Handicap[]
-  news                MatchNews[]
-  analyses            AIAnalysis[]
-  favorites           UserFavorite[]
-  favoriteMatches     FavoriteMatch[]
-  follows             MatchFollow[]
-  dataSources         DataSource[]
-  jingcaiMatch        JingcaiMatch?
-  beidanMatch         BeidanMatch?
+  id                    Int                     @id @default(autoincrement())
+  league                String
+  leagueId              Int?
+  competitionId         Int?
+  competitionCategory   String?
+  competitionNameZh     String?
+  homeTeamId            Int
+  awayTeamId            Int
+  matchTimeUTC          DateTime
+  status                MatchStatus             @default(SCHEDULED)
+  homeScore             Int                     @default(0)
+  awayScore             Int                     @default(0)
+  minute                Int?
+  statusDetail          String?
+  halftimeHomeScore     Int?
+  halftimeAwayScore     Int?
+  extraTimeHomeScore    Int?
+  extraTimeAwayScore    Int?
+  penaltyHomeScore      Int?
+  penaltyAwayScore      Int?
+  lastLiveSyncAt        DateTime?
+  dataFreshness         DataFreshness           @default(UNKNOWN)
+  leagueNameZh          String?
+  homeTeamNameZh        String?
+  awayTeamNameZh        String?
+  homeTeamLogo          String?
+  awayTeamLogo          String?
+  homeTeam              Team                    @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam              Team                    @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  odds                  Odds[]
+  oddsHistory           OddsHistory[]
+  handicaps             Handicap[]
+  news                  MatchNews[]
+  analyses              AIAnalysis[]
+  favorites             UserFavorite[]
+  favoriteMatches       FavoriteMatch[]
+  follows               MatchFollow[]
+  dataSources           DataSource[]
+  jingcaiMatch          JingcaiMatch?
+  beidanMatch           BeidanMatch?
+  oddsSnapshotsV2       OddsSnapshotV2[]
+  officialMarketEntries OfficialMarketEntry[]
+  playerAvailability    PlayerAvailability[]
+  featureSnapshots      MatchFeatureSnapshot[]
+  analysisSnapshots     MatchAnalysisSnapshot[]
+  comboLegs             ComboLeg[]
+  tradingExperiments    TradingExperiment[]
 
   @@index([matchTimeUTC])
   @@index([status])
@@ -172,6 +677,61 @@ model Match {
   @@index([competitionId, matchTimeUTC])
   @@index([homeTeamId])
   @@index([awayTeamId])
+}
+
+model LeagueStanding {
+  id              Int       @id @default(autoincrement())
+  leagueId        Int
+  season          Int
+  teamId          Int
+  providerTeamId  String
+  rank            Int
+  points          Int
+  played          Int
+  won             Int
+  drawn           Int
+  lost            Int
+  goalsFor        Int
+  goalsAgainst    Int
+  goalDifference  Int
+  form            String?
+  group           String    @default("")
+  sourceProvider  String
+  sourceUpdatedAt DateTime? @db.Timestamptz(3)
+  capturedAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  team            Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([leagueId, season, teamId, group])
+  @@index([leagueId, season, group, rank])
+  @@index([teamId, season])
+  @@index([sourceProvider, providerTeamId])
+  @@map("league_standing")
+}
+
+model PlayerAvailability {
+  id              Int                    @id @default(autoincrement())
+  fixtureId       String
+  matchId         Int
+  teamId          Int
+  providerTeamId  String
+  playerId        String
+  playerName      String
+  type            PlayerAvailabilityType
+  reason          String?
+  status          String?
+  sourceProvider  String
+  sourceUpdatedAt DateTime?              @db.Timestamptz(3)
+  capturedAt      DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime               @updatedAt @db.Timestamptz(3)
+  match           Match                  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team            Team                   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceProvider, fixtureId, playerId])
+  @@index([matchId, teamId, type])
+  @@index([fixtureId, providerTeamId])
+  @@index([sourceUpdatedAt])
+  @@map("player_availability")
 }
 
 model LeagueTranslation {
@@ -189,6 +749,25 @@ model LeagueMapping {
   leagueNameEn String
   leagueNameZh String
   country      String?
+}
+
+model OfficialLeagueIdentity {
+  id                       Int      @id @default(autoincrement())
+  officialLeagueName       String
+  normalizedOfficialLeague String
+  providerName             String
+  providerLeagueId         Int
+  canonicalLeagueId        Int?
+  competitionStage         String?
+  verified                 Boolean  @default(false)
+  evidenceType             String
+  evidence                 Json?
+  createdAt                DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt                DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([providerName, normalizedOfficialLeague])
+  @@index([providerName, providerLeagueId, verified])
+  @@map("official_league_identity")
 }
 
 model JingcaiMatch {
@@ -220,7 +799,7 @@ model BeidanMatch {
 }
 
 model OfficialMarketEntry {
-  id                Int       @id @default(autoincrement())
+  id                Int                     @id @default(autoincrement())
   marketType        String
   businessDate      String
   officialCode      String
@@ -233,18 +812,427 @@ model OfficialMarketEntry {
   source            String
   externalFixtureId String?
   matchId           Int?
-  matchStatus       String    @default("UNMATCHED")
+  matchStatus       String                  @default("UNMATCHED")
   matchReason       String?
   matchConfidence   Int?
   matchedFixtureId  String?
   matchedAt         DateTime?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  aggregateId       BigInt?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+  oddsSnapshotsV2   OddsSnapshotV2[]
+  oddsSyncCursorsV2 OddsSyncCursorV2[]
+  match             Match?                  @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  aggregate         OfficialMatchAggregate? @relation(fields: [aggregateId], references: [id], onDelete: SetNull)
 
   @@unique([marketType, businessDate, officialCode])
   @@index([businessDate, marketType, matchStatus])
   @@index([matchId])
+  @@index([aggregateId])
   @@map("official_market_entry")
+}
+
+model OfficialMatchAggregate {
+  id                  BigInt                @id @default(autoincrement())
+  businessDate        String
+  identityKey         String                @unique
+  identityVersion     String                @default("official-overlap-v1")
+  canonicalHomeTeamId Int?
+  canonicalAwayTeamId Int?
+  canonicalLeagueId   Int?
+  competitionStage    String?
+  kickoffAnchor       DateTime              @db.Timestamptz(3)
+  primaryMatchId      Int?
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+  entries             OfficialMarketEntry[]
+
+  @@index([businessDate, kickoffAnchor])
+  @@index([primaryMatchId])
+  @@index([canonicalHomeTeamId, canonicalAwayTeamId, businessDate])
+  @@map("official_match_aggregate")
+}
+
+model BookmakerV2 {
+  id                  BigInt           @id @default(autoincrement())
+  provider            String
+  externalBookmakerId String
+  name                String
+  normalizedName      String
+  active              Boolean          @default(true)
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime         @updatedAt @db.Timestamptz(3)
+  snapshots           OddsSnapshotV2[]
+
+  @@unique([provider, externalBookmakerId])
+  @@index([normalizedName])
+  @@index([active, provider])
+}
+
+model OddsMarketDefinitionV2 {
+  id               BigInt           @id @default(autoincrement())
+  provider         String
+  sourceType       OddsV2SourceType
+  phase            OddsV2Phase
+  externalMarketId String
+  externalName     String
+  marketKey        String
+  active           Boolean          @default(true)
+  createdAt        DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @db.Timestamptz(3)
+  snapshots        OddsSnapshotV2[]
+
+  @@unique([provider, sourceType, phase, externalMarketId])
+  @@index([marketKey, active])
+}
+
+model OddsSnapshotV2 {
+  id                     BigInt                  @id @default(autoincrement())
+  matchId                Int?
+  officialMarketEntryId  Int?
+  fixtureId              String?
+  sourceType             OddsV2SourceType
+  provider               String
+  phase                  OddsV2Phase
+  bookmakerId            BigInt?
+  marketDefinitionId     BigInt?
+  marketKey              String
+  providerMarketId       String?
+  providerMarketName     String
+  lineValue              Decimal?                @db.Decimal(10, 4)
+  lineRaw                String?
+  lineKey                String
+  identityHash           String
+  capturedAt             DateTime                @db.Timestamptz(3)
+  sourceUpdatedAt        DateTime?               @db.Timestamptz(3)
+  freshnessThresholdSecs Int
+  payloadHash            String
+  createdAt              DateTime                @default(now()) @db.Timestamptz(3)
+  match                  Match?                  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  officialMarketEntry    OfficialMarketEntry?    @relation(fields: [officialMarketEntryId], references: [id], onDelete: Cascade)
+  bookmaker              BookmakerV2?            @relation(fields: [bookmakerId], references: [id], onDelete: Restrict)
+  marketDefinition       OddsMarketDefinitionV2? @relation(fields: [marketDefinitionId], references: [id], onDelete: Restrict)
+  selections             OddsSelectionV2[]
+  latest                 OddsLatestV2?
+  comboLegs              ComboLeg[]
+
+  @@unique([identityHash, capturedAt])
+  @@index([matchId, sourceType, phase, marketKey, capturedAt])
+  @@index([officialMarketEntryId, marketKey, capturedAt])
+  @@index([bookmakerId, marketKey, lineKey, capturedAt])
+  @@index([fixtureId, provider, capturedAt])
+  @@index([identityHash, payloadHash, capturedAt])
+  @@index([marketDefinitionId, capturedAt])
+  @@index([capturedAt])
+}
+
+model OddsSelectionV2 {
+  id             BigInt         @id @default(autoincrement())
+  snapshotId     BigInt
+  selectionKey   String
+  selectionLabel String
+  odds           Decimal?       @db.Decimal(12, 5)
+  handicap       String?
+  main           Boolean?
+  suspended      Boolean?
+  snapshot       OddsSnapshotV2 @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, selectionKey])
+  @@index([selectionKey, snapshotId])
+}
+
+model OddsLatestV2 {
+  id              BigInt         @id @default(autoincrement())
+  identityHash    String         @unique
+  snapshotId      BigInt         @unique
+  lastSeenAt      DateTime       @db.Timestamptz(3)
+  sourceUpdatedAt DateTime?      @db.Timestamptz(3)
+  payloadHash     String
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  snapshot        OddsSnapshotV2 @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@index([lastSeenAt])
+}
+
+model OddsSyncCursorV2 {
+  id                    BigInt               @id @default(autoincrement())
+  provider              String
+  phase                 OddsV2Phase
+  subjectKey            String
+  fixtureId             String?
+  officialMarketEntryId Int?
+  lastRequestedAt       DateTime?            @db.Timestamptz(3)
+  lastSuccessfulAt      DateTime?            @db.Timestamptz(3)
+  nextDueAt             DateTime?            @db.Timestamptz(3)
+  lastSourceUpdatedAt   DateTime?            @db.Timestamptz(3)
+  lastPayloadHash       String?
+  lastResult            String?
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime             @updatedAt @db.Timestamptz(3)
+  officialMarketEntry   OfficialMarketEntry? @relation(fields: [officialMarketEntryId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, phase, subjectKey])
+  @@index([nextDueAt, provider, phase])
+  @@index([officialMarketEntryId, provider])
+  @@index([fixtureId, provider])
+}
+
+model MatchFeatureSnapshot {
+  id                            BigInt                  @id @default(autoincrement())
+  matchId                       Int
+  fixtureId                     String?
+  businessDate                  String
+  generatedAt                   DateTime                @db.Timestamptz(3)
+  kickoff                       DateTime                @db.Timestamptz(3)
+  featureVersion                String
+  standingsJson                 Json
+  recentFormJson                Json
+  h2hJson                       Json
+  availabilityJson              Json
+  sportteryOddsJson             Json
+  bookmakerOddsJson             Json
+  asianOddsJson                 Json
+  totalsOddsJson                Json
+  marketMovementJson            Json
+  dataCompletenessScore         Int
+  dataCompletenessBreakdownJson Json
+  createdAt                     DateTime                @default(now()) @db.Timestamptz(3)
+  match                         Match                   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  analyses                      MatchAnalysisSnapshot[]
+
+  @@unique([matchId, featureVersion, generatedAt])
+  @@index([businessDate, generatedAt])
+  @@index([matchId, generatedAt])
+  @@map("match_feature_snapshot")
+}
+
+model MatchAnalysisSnapshot {
+  id                    BigInt               @id @default(autoincrement())
+  matchId               Int
+  featureSnapshotId     BigInt
+  analysisVersion       String
+  generatedAt           DateTime             @db.Timestamptz(3)
+  homeProbability       Decimal              @db.Decimal(8, 6)
+  drawProbability       Decimal              @db.Decimal(8, 6)
+  awayProbability       Decimal              @db.Decimal(8, 6)
+  predictedHomeGoals    Decimal              @db.Decimal(8, 4)
+  predictedAwayGoals    Decimal              @db.Decimal(8, 4)
+  scoreMatrixJson       Json
+  topScoresJson         Json
+  goalProbabilityJson   Json
+  modelOutputsJson      Json
+  marketProbabilityJson Json
+  edgeJson              Json
+  riskFlagsJson         Json
+  dataCompleteness      Int
+  confidence            Int
+  summaryJson           Json
+  evaluationJson        Json?
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  match                 Match                @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  featureSnapshot       MatchFeatureSnapshot @relation(fields: [featureSnapshotId], references: [id], onDelete: Restrict)
+  comboLegs             ComboLeg[]
+  experiments           TradingExperiment[]
+
+  @@unique([matchId, analysisVersion, generatedAt])
+  @@index([matchId, analysisVersion, generatedAt])
+  @@index([generatedAt, confidence, dataCompleteness])
+  @@map("match_analysis_snapshot")
+}
+
+model MatchAnalysisDetailSnapshot {
+  id                BigInt   @id @default(autoincrement())
+  aggregatedMatchId Int
+  businessDate      String
+  historicalScore   Decimal? @db.Decimal(8, 4)
+  oddsSnapshot      Json
+  formSnapshot      Json
+  scoreSnapshot     Json
+  opportunitiesJson Json
+  observationJson   Json?
+  riskLevel         String
+  analysisVersion   String
+  dataUpdatedAt     DateTime @default(now()) @db.Timestamptz(3)
+  sourceCoverage    Json     @default("{}")
+  analysisDataLevel String   @default("BASIC")
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([aggregatedMatchId, businessDate, analysisVersion, createdAt])
+  @@index([businessDate, riskLevel])
+  @@index([businessDate, analysisDataLevel])
+  @@map("match_analysis_detail_snapshot")
+}
+
+model ComboPlan {
+  id                    BigInt               @id @default(autoincrement())
+  businessDate          String
+  riskMode              String
+  comboType             String
+  comboVersion          String
+  qualification         String               @default("FORMAL")
+  originalQualification String?
+  tierAuditJson         Json?
+  totalOdds             Decimal              @db.Decimal(12, 5)
+  modelHitProbability   Decimal              @db.Decimal(8, 6)
+  dataCompleteness      Int
+  comboScore            Decimal              @db.Decimal(8, 4)
+  status                String               @default("PUBLISHED")
+  generatedAt           DateTime             @db.Timestamptz(3)
+  expiresAt             DateTime             @db.Timestamptz(3)
+  lockedAt              DateTime             @db.Timestamptz(3)
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  legs                  ComboLeg[]
+  challengeDailyPlans   ChallengeDailyPlan[]
+  experiments           TradingExperiment[]
+
+  @@index([businessDate, riskMode, status])
+  @@index([generatedAt])
+  @@map("combo_plan")
+}
+
+model ComboLeg {
+  id                     BigInt                @id @default(autoincrement())
+  comboPlanId            BigInt
+  matchId                Int
+  analysisSnapshotId     BigInt
+  sportterySnapshotId    BigInt
+  marketType             String
+  selection              String
+  lineKey                String
+  lineValue              Decimal?              @db.Decimal(10, 4)
+  officialOdds           Decimal               @db.Decimal(12, 5)
+  modelProbability       Decimal               @db.Decimal(8, 6)
+  marketProbability      Decimal               @db.Decimal(8, 6)
+  edge                   Decimal               @db.Decimal(8, 6)
+  legScore               Decimal               @db.Decimal(8, 4)
+  result                 String?
+  decisionTierAtCreation String                @default("NONE")
+  createdAt              DateTime              @default(now()) @db.Timestamptz(3)
+  comboPlan              ComboPlan             @relation(fields: [comboPlanId], references: [id], onDelete: Cascade)
+  match                  Match                 @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  analysisSnapshot       MatchAnalysisSnapshot @relation(fields: [analysisSnapshotId], references: [id], onDelete: Restrict)
+  sportterySnapshot      OddsSnapshotV2        @relation(fields: [sportterySnapshotId], references: [id], onDelete: Restrict)
+
+  @@unique([comboPlanId, matchId])
+  @@index([matchId, marketType])
+  @@map("combo_leg")
+}
+
+model AIChallenge {
+  id                       BigInt               @id @default(autoincrement())
+  userId                   Int?
+  challengeType            String
+  preset                   String
+  name                     String
+  initialBalance           Decimal              @db.Decimal(14, 2)
+  currentBalance           Decimal              @db.Decimal(14, 2)
+  targetBalance            Decimal              @db.Decimal(14, 2)
+  durationDays             Int
+  startDate                String
+  endDate                  String
+  riskMode                 String
+  maxDailyExposurePercent  Decimal              @db.Decimal(6, 3)
+  maxSingleExposurePercent Decimal              @db.Decimal(6, 3)
+  allowedMarketsJson       Json
+  status                   String               @default("ACTIVE")
+  createdAt                DateTime             @default(now()) @db.Timestamptz(3)
+  user                     User?                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dailyPlans               ChallengeDailyPlan[]
+  experiments              TradingExperiment[]
+
+  @@index([challengeType, status])
+  @@index([userId, status])
+  @@map("ai_challenge")
+}
+
+model ChallengeDailyPlan {
+  id                 BigInt           @id @default(autoincrement())
+  challengeId        BigInt
+  businessDate       String
+  comboPlanId        BigInt?
+  planLevel          String           @default("NONE")
+  originalPlanLevel  String?
+  comboTierAtLock    String           @default("NONE")
+  tierCorrectionJson Json?
+  snapshotJson       Json?
+  balanceBefore      Decimal          @db.Decimal(14, 2)
+  virtualStake       Decimal          @db.Decimal(14, 2)
+  lockedTotalOdds    Decimal?         @db.Decimal(12, 5)
+  theoreticalReturn  Decimal          @db.Decimal(14, 2)
+  theoreticalProfit  Decimal          @db.Decimal(14, 2)
+  status             String
+  profitLoss         Decimal?         @db.Decimal(14, 2)
+  balanceAfter       Decimal?         @db.Decimal(14, 2)
+  analysisVersion    String?
+  dataCompleteness   Int?
+  publishedAt        DateTime         @default(now()) @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  settledAt          DateTime?        @db.Timestamptz(3)
+  challenge          AIChallenge      @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  comboPlan          ComboPlan?       @relation(fields: [comboPlanId], references: [id], onDelete: Restrict)
+  review             ChallengeReview?
+
+  @@unique([challengeId, businessDate])
+  @@index([businessDate, status])
+  @@map("challenge_daily_plan")
+}
+
+model ChallengeReview {
+  id                   BigInt             @id @default(autoincrement())
+  dailyPlanId          BigInt             @unique
+  reviewVersion        String
+  resultSummaryJson    Json
+  marketMovementJson   Json
+  predictionReviewJson Json
+  riskReviewJson       Json
+  createdAt            DateTime           @default(now()) @db.Timestamptz(3)
+  dailyPlan            ChallengeDailyPlan @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
+
+  @@map("challenge_review")
+}
+
+model SmsAuthenticationEvent {
+  id          BigInt   @id @default(autoincrement())
+  phoneHash   String
+  phoneMasked String
+  ipHash      String
+  event       String
+  provider    String
+  reasonCode  String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([phoneHash, event, createdAt])
+  @@index([ipHash, event, createdAt])
+  @@index([createdAt])
+  @@map("sms_authentication_event")
+}
+
+model TradingExperiment {
+  id                 BigInt                 @id @default(autoincrement())
+  userId             Int
+  challengeId        BigInt?
+  comboPlanId        BigInt?
+  analysisSnapshotId BigInt?
+  matchId            Int?
+  marketType         String
+  selection          String
+  lineKey            String?
+  recordedOdds       Decimal                @db.Decimal(12, 5)
+  virtualStake       Decimal                @db.Decimal(14, 2)
+  status             String                 @default("PENDING")
+  profitLoss         Decimal?               @db.Decimal(14, 2)
+  createdAt          DateTime               @default(now()) @db.Timestamptz(3)
+  settledAt          DateTime?              @db.Timestamptz(3)
+  user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge          AIChallenge?           @relation(fields: [challengeId], references: [id], onDelete: SetNull)
+  comboPlan          ComboPlan?             @relation(fields: [comboPlanId], references: [id], onDelete: SetNull)
+  analysisSnapshot   MatchAnalysisSnapshot? @relation(fields: [analysisSnapshotId], references: [id], onDelete: SetNull)
+  match              Match?                 @relation(fields: [matchId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+  @@index([matchId, marketType])
+  @@map("trading_experiment")
 }
 
 model OfficialMarketSnapshot {
@@ -258,6 +1246,30 @@ model OfficialMarketSnapshot {
 
   @@index([marketType, businessDate, fetchedAt])
   @@map("official_market_snapshot")
+}
+
+model SportteryOddsRawSnapshot {
+  id             BigInt   @id @default(autoincrement())
+  businessDate   String
+  source         String
+  endpoint       String
+  requestMethod  String   @default("GET")
+  requestHeaders Json     @default("{}")
+  httpStatus     Int
+  contentType    String?
+  responseLength Int
+  rawPayload     String
+  payloadHash    String
+  fetchedAt      DateTime @db.Timestamptz(3)
+  parseStatus    String   @default("PENDING")
+  parseError     String?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([businessDate, payloadHash])
+  @@index([businessDate, fetchedAt])
+  @@index([parseStatus, businessDate])
+  @@map("sporttery_odds_raw_snapshot")
 }
 
 model TeamTranslation {
@@ -352,6 +1364,237 @@ model DataProviderConfig {
   @@index([providerType])
 }
 
+model HistoricalFixtureRaw {
+  id            BigInt   @id @default(autoincrement())
+  fixtureId     String
+  provider      String
+  league        String
+  leagueId      Int
+  season        Int
+  date          DateTime @db.Timestamptz(3)
+  homeTeamRaw   String
+  awayTeamRaw   String
+  homeTeamId    Int
+  awayTeamId    Int
+  eventRawJson  Json
+  lineupRawJson Json
+  statRawJson   Json
+  oddsRawJson   Json
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([provider, fixtureId])
+  @@index([leagueId, season, date])
+  @@index([homeTeamId, date])
+  @@index([awayTeamId, date])
+  @@map("historical_fixture_raw")
+}
+
+model HistoricalFormSnapshot {
+  id             BigInt   @id @default(autoincrement())
+  businessDate   String
+  teamId         Int
+  windowSize     Int
+  matches        Int
+  won            Int
+  drawn          Int
+  lost           Int
+  goalsFor       Int
+  goalsAgainst   Int
+  cleanSheets    Int
+  scoringMatches Int
+  scoringRate    Decimal  @db.Decimal(8, 6)
+  defensiveRate  Decimal  @db.Decimal(8, 6)
+  source         String
+  replaySource   String
+  fixtureIdsJson Json
+  calculatedAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([businessDate, teamId, windowSize, source])
+  @@index([businessDate, source])
+  @@map("historical_form_snapshot")
+}
+
+model HistoricalBudgetLedger {
+  id           BigInt   @id @default(autoincrement())
+  businessDate String
+  resource     String
+  status       String
+  budgetLimit  Int
+  budgetUsed   Int
+  remaining    Int      @default(0)
+  mode         String
+  detailsJson  Json
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([businessDate, resource, status])
+  @@map("historical_budget_ledger")
+}
+
+model HistoricalPipelineRun {
+  id           BigInt                   @id @default(autoincrement())
+  businessDate String
+  phase        String
+  status       String                   @default("CREATED")
+  startedAt    DateTime?                @db.Timestamptz(3)
+  completedAt  DateTime?                @db.Timestamptz(3)
+  errorMessage String?
+  createdAt    DateTime                 @default(now()) @db.Timestamptz(3)
+  steps        HistoricalPipelineStep[]
+  replayResult ReplayValidationResult?
+
+  @@index([businessDate, phase, createdAt])
+  @@index([status, createdAt])
+  @@map("historical_pipeline_run")
+}
+
+model HistoricalPipelineStep {
+  id            BigInt                @id @default(autoincrement())
+  pipelineRunId BigInt
+  name          String
+  status        String                @default("CREATED")
+  startedAt     DateTime?             @db.Timestamptz(3)
+  completedAt   DateTime?             @db.Timestamptz(3)
+  durationMs    Int?
+  errorMessage  String?
+  resultJson    Json?
+  pipelineRun   HistoricalPipelineRun @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
+  @@unique([pipelineRunId, name])
+  @@index([pipelineRunId, status])
+  @@map("historical_pipeline_step")
+}
+
+model ReplayValidationResult {
+  id               BigInt                @id @default(autoincrement())
+  pipelineRunId    BigInt                @unique
+  fixturesLoaded   Int
+  teamsResolved    Int
+  formSnapshots    Int
+  providerRequests Int
+  source           String
+  success          Boolean
+  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
+  pipelineRun      HistoricalPipelineRun @relation(fields: [pipelineRunId], references: [id], onDelete: Cascade)
+
+  @@index([success, createdAt])
+  @@map("replay_validation_result")
+}
+
+model HistoricalComboEvaluation {
+  id              BigInt   @id @default(autoincrement())
+  comboId         String
+  businessDate    String
+  fixturesJson    Json
+  historicalScore Decimal  @db.Decimal(8, 4)
+  confidence      Int
+  riskLevel       String
+  budgetUsed      Int
+  source          String
+  mode            String
+  detailsJson     Json
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([comboId, businessDate])
+  @@index([businessDate, mode])
+  @@map("historical_combo_evaluation")
+}
+
+model ObservationCombo {
+  id                BigInt   @id @default(autoincrement())
+  comboId           String
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  businessDate      String
+  selection         Json
+  modelVersion      String
+  historicalVersion String
+  status            String   @default("OBSERVING")
+
+  @@unique([comboId, businessDate])
+  @@index([businessDate, status])
+  @@map("observation_combo")
+}
+
+model ObservationResult {
+  id           BigInt    @id @default(autoincrement())
+  comboId      String
+  businessDate String
+  fixtureId    String
+  prediction   String
+  actualResult String?
+  resultStatus String    @default("PENDING")
+  settledAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([comboId, businessDate, fixtureId])
+  @@index([businessDate, resultStatus])
+  @@map("observation_result")
+}
+
+model DailyObservationMetric {
+  id                BigInt   @id @default(autoincrement())
+  businessDate      String
+  tier              String
+  totalCombos       Int
+  settledCombos     Int
+  winCount          Int
+  lossCount         Int
+  pendingCount      Int
+  winRate           Decimal  @db.Decimal(8, 6)
+  roiEstimate       Decimal  @db.Decimal(10, 6)
+  averageConfidence Decimal  @db.Decimal(8, 4)
+  averageRisk       Decimal  @db.Decimal(8, 4)
+  averageScore      Decimal  @db.Decimal(8, 4)
+  calibrationError  Decimal  @db.Decimal(8, 6)
+  scoreAccuracy     Decimal  @db.Decimal(8, 6)
+  rankingStability  Decimal  @db.Decimal(8, 6)
+  actualResultsJson Json
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([businessDate, tier])
+  @@index([businessDate])
+  @@map("daily_observation_metric")
+}
+
+model ObservationCycle {
+  id          BigInt    @id @default(autoincrement())
+  startDate   String
+  endDate     String
+  days        Int       @default(7)
+  status      String    @default("RUNNING")
+  startedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+
+  @@index([status, startDate])
+  @@map("observation_cycle")
+}
+
+model ObservationDriftStatus {
+  id                      BigInt   @id @default(autoincrement())
+  businessDate            String   @unique
+  status                  String
+  scoreDistributionChange Decimal  @db.Decimal(8, 6)
+  highScoreFailureRate    Decimal  @db.Decimal(8, 6)
+  lowScoreSuccessRate     Decimal  @db.Decimal(8, 6)
+  consecutiveFailures     Int
+  detailsJson             Json
+  createdAt               DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@map("observation_drift_status")
+}
+
+model ObservationError {
+  id           BigInt   @id @default(autoincrement())
+  businessDate String?
+  step         String
+  error        String
+  timestamp    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([businessDate, timestamp])
+  @@map("observation_error")
+}
+
 model OddsHistory {
   id         Int            @id @default(autoincrement())
   matchId    Int
@@ -435,25 +1678,28 @@ model UserFavorite {
 }
 
 model FavoriteMatch {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  matchId   Int
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  id                Int      @id @default(autoincrement())
+  userId            Int
+  aggregatedMatchId Int      @map("matchId")
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match             Match    @relation(fields: [aggregatedMatchId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, matchId])
-  @@index([matchId])
+  @@unique([userId, aggregatedMatchId])
+  @@index([aggregatedMatchId])
 }
 
 model MatchFollow {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  matchId   Int
-  notify    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  id                     Int      @id @default(autoincrement())
+  userId                 Int
+  matchId                Int
+  notify                 Boolean  @default(true)
+  kickoffReminder        Boolean  @default(true)
+  oddsChangeReminder     Boolean  @default(true)
+  analysisUpdateReminder Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match                  Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
 
   @@unique([userId, matchId])
   @@index([matchId])

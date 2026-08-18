@@ -2,9 +2,10 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtModule } from "@nestjs/jwt";
 import { PassportModule } from "@nestjs/passport";
-import { AuthController } from "./auth.controller";
+import { AuthController, SmsAuthController, UsersController } from "./auth.controller";
 import { AuthService } from "./auth.service";
 import { JwtStrategy } from "./jwt.strategy";
+import { SmsVerificationService } from "./sms-verification.service";
 
 @Module({
   imports: [
@@ -17,8 +18,8 @@ import { JwtStrategy } from "./jwt.strategy";
       }),
     }),
   ],
-  controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
-  exports: [JwtModule, PassportModule],
+  controllers: [AuthController, SmsAuthController, UsersController],
+  providers: [AuthService, JwtStrategy, SmsVerificationService],
+  exports: [JwtModule, PassportModule, SmsVerificationService],
 })
 export class AuthModule {}

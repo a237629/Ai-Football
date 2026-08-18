@@ -21,7 +21,7 @@ export function SmsCodeButton({ phone, purpose, onCodeSent, onError }: Props) {
     onError("");
     try {
       const data = await authApi.sendCode(phone, purpose);
-      onCodeSent(data.code);
+      onCodeSent("");
       setCountdown(60);
     } catch (error) {
       onError(getAuthErrorMessage(error, ERROR_MESSAGES.CODE_SEND_FAILED));

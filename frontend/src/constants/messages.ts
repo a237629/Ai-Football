@@ -23,7 +23,7 @@ export const ACTION_MESSAGES = {
 } as const;
 
 export const STATUS_MESSAGES = {
-  MOCK_CODE_FILLED: "本地模拟验证码已自动填入",
+  MOCK_CODE_FILLED: "验证码已发送，请查看手机短信",
 } as const;
 
 export const PHONE_PATTERN = /^1[3-9]\d{9}$/;

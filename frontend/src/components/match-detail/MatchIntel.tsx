@@ -1,4 +1,4 @@
-import { Activity, Cross, RefreshCw, Siren } from "lucide-react";
+import { Activity, RefreshCw, Siren } from "lucide-react";
 import { Panel } from "@/components/match-detail/Panel";
-const intel=[{time:"66'",type:"盘口异动",text:"主胜赔率 1.46 → 1.42，成交量放大",icon:Siren,tone:"text-cyan-300"},{time:"58'",type:"阵容变化",text:"切尔西换上进攻型中场，阵型调整为 4-2-3-1",icon:RefreshCw,tone:"text-amber-300"},{time:"52'",type:"比赛事件",text:"曼城连续形成3次禁区内射门，进攻强度上升",icon:Activity,tone:"text-emerald-300"},{time:"赛前",type:"伤停",text:"双方共3名常规轮换球员无法出场",icon:Cross,tone:"text-red-300"}];
+const intel=[{time:"66'",type:"盘口异动",text:"主胜赔率 1.46 → 1.42，成交量放大",icon:Siren,tone:"text-cyan-300"},{time:"58'",type:"阵容变化",text:"切尔西换上进攻型中场，阵型调整为 4-2-3-1",icon:RefreshCw,tone:"text-amber-300"},{time:"52'",type:"比赛事件",text:"曼城连续形成3次禁区内射门，进攻强度上升",icon:Activity,tone:"text-emerald-300"}];
 export function MatchIntel(){return <Panel title="实时比赛情报" code="LIVE MATCH INTELLIGENCE"><div className="space-y-1">{intel.map(({time,type,text,icon:Icon,tone})=><div key={time+type} className="grid grid-cols-[38px_100px_1fr] items-center rounded-lg px-2 py-2.5 transition hover:bg-white/[0.025]"><span className="font-mono text-[9px] text-slate-600">{time}</span><span className={`flex items-center gap-1.5 text-[9px] ${tone}`}><Icon className="h-3 w-3"/>{type}</span><p className="text-[10px] text-slate-400">{text}</p></div>)}</div></Panel>}

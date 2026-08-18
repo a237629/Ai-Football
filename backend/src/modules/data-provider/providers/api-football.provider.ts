@@ -1,5 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { DataProviderConfig } from "@prisma/client";
+import { waitForApiFootballRateSlot } from "../../../common/scheduler/api-football-request-gate";
 import type { FootballProvider } from "./football-provider.interface";
 
 type ApiEnvelope = { response?: unknown[]; errors?: Record<string, string> | string[] };
@@ -14,6 +15,7 @@ export class ApiFootballProvider implements FootballProvider {
   private oddsCache: { date: string; rows: Array<Record<string, any>> } | null = null;
   private newsCache: { date: string; rows: Array<Record<string, any>> } | null = null;
   private apiRemaining: number | null = null;
+  private requestCount = 0;
 
   configure(config?: DataProviderConfig) {
     this.baseUrl = config?.apiBaseUrl || process.env.API_FOOTBALL_BASE_URL || "https://v3.football.api-sports.io";
@@ -30,13 +32,25 @@ export class ApiFootballProvider implements FootballProvider {
     if (ids.length > 20) throw new Error("API-Football fixtures ids 批量上限为20");
     return this.request("/fixtures", { ids: ids.join("-") });
   }
+  async getFinishedMatchesByTeam(teamId: string, last = 5) {
+    const safeLast = String(Math.max(1, Math.min(20, Math.trunc(last))));
+    return this.request("/fixtures", { team: teamId, last: safeLast, status: "FT", timezone: "Asia/Shanghai" }, 1);
+  }
   async getLiveMatches() { return this.request("/fixtures", { live: "all" }); }
   getApiRemaining() { return this.apiRemaining; }
+  getRequestCount() { return this.requestCount; }
   async getTeam(id: string) { return (await this.request("/teams", { id }))[0] ?? null; }
   async getNews(id: string) {
     const date = this.today();
     if (this.newsCache?.date !== date) this.newsCache = { date, rows: await this.request("/injuries", { date, timezone: "Asia/Shanghai" }) as Array<Record<string, any>> };
     return this.newsCache.rows.filter((item) => String(item.fixture?.id) === id);
+  }
+  async getStandings(leagueId: string, season: string) {
+    return this.request("/standings", { league: leagueId, season });
+  }
+  async getInjuriesByDate(date: string) {
+    if (this.newsCache?.date !== date) this.newsCache = { date, rows: await this.request("/injuries", { date, timezone: "Asia/Shanghai" }) as Array<Record<string, any>> };
+    return this.newsCache.rows;
   }
 
   async getOdds(id: string) {
@@ -54,26 +68,31 @@ export class ApiFootballProvider implements FootballProvider {
 
   private today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 
-  private async request(path: string, params: Record<string, string>) {
+  private async request(path: string, params: Record<string, string>, maximumAttempts = 2) {
     if (!this.apiKey) throw new Error("API_FOOTBALL_KEY 未配置");
     const url = new URL(path, this.baseUrl);
     Object.entries(params).forEach(([key, value]) => url.searchParams.set(key, value));
     let lastError: unknown;
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    for (let attempt = 1; attempt <= maximumAttempts; attempt++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), this.timeoutMs);
       try {
+        await waitForApiFootballRateSlot();
+        this.requestCount += 1;
         const response = await fetch(url, { headers: { "x-apisports-key": this.apiKey }, signal: controller.signal });
         this.captureRemaining(response.headers);
-        if (!response.ok) throw new Error(`API-Football HTTP ${response.status}`);
+        if (response.status === 401 || response.status === 403) throw new Error(`API-Football CONFIG_ERROR HTTP ${response.status}`);
+        if (response.status === 429) throw new Error("API-Football RATE_LIMITED HTTP 429");
+        if (!response.ok) throw new Error(`${response.status >= 500 ? "API-Football SOURCE_5XX" : "API-Football NON_RETRYABLE"} HTTP ${response.status}`);
         const payload = await response.json() as ApiEnvelope;
         if (payload.errors && Object.keys(payload.errors).length) throw new Error(`API-Football: ${JSON.stringify(payload.errors)}`);
         return payload.response ?? [];
       } catch (error) {
         lastError = error;
-        this.logger.error(`[API-FOOTBALL] 请求失败 ${attempt}/3: ${error instanceof Error ? error.message : String(error)}`);
-        if (/free plans do not have access|429|request limit|quota|exhausted/i.test(error instanceof Error ? error.message : String(error))) throw error;
-        if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 300));
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.error(`[API-FOOTBALL] 请求失败 ${attempt}/${maximumAttempts}: ${message}`);
+        if (/CONFIG_ERROR|RATE_LIMITED|NON_RETRYABLE|free plans do not have access|429|request limit|quota|exhausted|API-Football:/i.test(message)) throw error;
+        if (attempt < maximumAttempts) await new Promise((resolve) => setTimeout(resolve, 300));
       } finally { clearTimeout(timer); }
     }
     throw lastError instanceof Error ? lastError : new Error("API-Football 请求失败");
@@ -83,4 +102,5 @@ export class ApiFootballProvider implements FootballProvider {
     const raw = headers.get("x-ratelimit-requests-remaining") ?? headers.get("x-ratelimit-remaining");
     if (raw != null && Number.isFinite(Number(raw))) this.apiRemaining = Number(raw);
   }
+
 }

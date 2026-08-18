@@ -5,9 +5,10 @@ import { SyncMatchService } from "./services/sync-match.service";
 import { SyncOddsService } from "./services/sync-odds.service";
 import { SyncController } from "./sync.controller";
 import { SyncLiveMatchService } from "./services/sync-live-match.service";
+import { OfficialMatchModule } from "../official-match/official-match.module";
 
 @Module({
-  imports: [ScheduleModule.forRoot(), DataSourceModule],
+  imports: [ScheduleModule.forRoot(), DataSourceModule, OfficialMatchModule],
   controllers: [SyncController],
   providers: [SyncMatchService, SyncOddsService, SyncLiveMatchService],
   exports: [SyncMatchService, SyncOddsService, SyncLiveMatchService],

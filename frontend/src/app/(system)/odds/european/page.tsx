@@ -1,2 +1,2 @@
-import { ComingSoon } from "@/components/layout/ComingSoon";
-export default function Page() { return <ComingSoon title="欧赔监控" />; }
+import { OddsMonitorPage } from "@/components/odds/OddsMonitorPage";
+export default function Page() { return <OddsMonitorPage kind="european"/>; }
