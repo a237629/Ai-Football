@@ -3,17 +3,19 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { OfficialMatchListService } from "../match/official-match-list.service";
 import { MatchAnalysisDetailService } from "./match-analysis-detail.service";
+import { DecisionTierService, type DecisionTier } from "./decision-tier.service";
+import { DailyPipelineMetricsService } from "../operational-health/daily-pipeline-metrics.service";
 
 const VERSION = "analysis-v3";
 const json = (value: unknown) => value as Prisma.InputJsonValue;
-type Grade = "A" | "B" | "C";
-
 @Injectable()
 export class AIDecisionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly detail: MatchAnalysisDetailService,
     private readonly official: OfficialMatchListService,
+    private readonly tiers: DecisionTierService,
+    private readonly metrics: DailyPipelineMetricsService,
   ) {}
 
   async get(aggregatedMatchId: number, options: { force?: boolean; analysis?: any } = {}) {
@@ -25,28 +27,45 @@ export class AIDecisionService {
 
   async picks(businessDate?: string, access: "FREE" | "ALL" = "FREE") {
     const response = await this.official.activeResponse("all", businessDate);
-    const candidates = response.data.filter((match) => match.matchId > 0);
-    const decisions = await Promise.all(candidates.map(async (match) => ({ match, decision: await this.get(match.matchId!) })));
+    const candidates = response.data.filter((match) => match.aggregatedMatchId != null);
+    const cachedRows = await this.prisma.matchAnalysisDetailSnapshot.findMany({
+      where: { businessDate: response.range.jingCaiDate, analysisVersion: VERSION, aggregatedMatchId: { in: candidates.map((match) => match.aggregatedMatchId!) } },
+      orderBy: { createdAt: "desc" },
+    });
+    const cachedByMatch = new Map<number, typeof cachedRows[number]>();
+    for (const row of cachedRows) if (!cachedByMatch.has(row.aggregatedMatchId)) cachedByMatch.set(row.aggregatedMatchId, row);
+    const attempted = await Promise.allSettled(candidates.map(async (match) => {
+      const cached = cachedByMatch.get(match.aggregatedMatchId!);
+      return { match, decision: cached ? this.dto(cached, true) : await this.get(match.aggregatedMatchId!) };
+    }));
+    const decisions = attempted.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    const pipelineMetrics = await this.metrics.snapshot(response.range.jingCaiDate);
     const ordered = decisions.sort((a, b) => b.decision.score - a.decision.score);
-    const mapPick = ({ match, decision }: typeof ordered[number], level: "FORMAL" | "OBSERVATION") => ({
-      matchId: match.matchId, league: match.league.nameZh, home: match.homeTeam.nameZh, away: match.awayTeam.nameZh,
+    const mapPick = ({ match, decision }: typeof ordered[number], level: Exclude<DecisionTier, "NONE">) => ({
+      matchId: match.aggregatedMatchId, league: match.league.nameZh, home: match.homeTeam.nameZh, away: match.awayTeam.nameZh,
       kickoffTimeBeijing: match.kickoffTimeBeijing, displayCode: match.displayCode, grade: decision.grade,
       score: decision.score, confidence: decision.confidence, direction: decision.direction, summary: decision.summary,
       level, reasons: decision.reasons, risks: decision.risks,
-      whyNotFormal: level === "OBSERVATION" ? this.notFormalReason(decision) : null,
+      dataCompleteness: decision.components?.dataCompleteness ?? 0, riskLevel: decision.components?.riskControl >= 80 ? "LOW" : decision.components?.riskControl >= 50 ? "MEDIUM" : "HIGH",
+      whyNotFormal: level === "FORMAL" ? null : this.notFormalReason(decision),
     });
-    const formalPicks = ordered.filter((row) => row.decision.grade === "A").slice(0, 5).map((row) => mapPick(row, "FORMAL"));
-    const observationPool = ordered.filter((row) => row.decision.grade !== "A").slice(0, 5).map((row) => mapPick(row, "OBSERVATION"));
+    const formalPicks = ordered.filter((row) => this.tiers.fromGrade(row.decision.grade) === "FORMAL").slice(0, 5).map((row) => mapPick(row, "FORMAL"));
+    const observationPool = ordered.filter((row) => this.tiers.fromGrade(row.decision.grade) === "OBSERVATION").slice(0, 5).map((row) => mapPick(row, "OBSERVATION"));
+    const dailyCandidatePool = ordered.filter((row) => this.tiers.fromGrade(row.decision.grade) === "DAILY_CANDIDATE").slice(0, 5).map((row) => mapPick(row, "DAILY_CANDIDATE"));
     const observationPicks = access === "ALL" ? observationPool : observationPool.slice(0, 3).map((pick) => ({ ...pick, reasons: pick.reasons.slice(0, 1), risks: pick.risks.slice(0, 1) }));
+    const dailyCandidatePicks = access === "ALL" ? dailyCandidatePool : dailyCandidatePool.slice(0, 3).map((pick) => ({ ...pick, reasons: pick.reasons.slice(0, 1), risks: pick.risks.slice(0, 1) }));
+    const displayed = [...formalPicks, ...observationPicks, ...dailyCandidatePicks].slice(0, 5);
     return {
       businessDate: response.range.jingCaiDate,
-      count: Math.min(5, formalPicks.length + observationPicks.length),
+      count: displayed.length,
       formalPicks,
       observationPicks,
+      dailyCandidatePicks,
       access,
-      summary: { officialMatches: response.stats.unionCount, analyzableMatches: candidates.length, formalCount: formalPicks.length, observationCount: observationPicks.length, observationPoolCount: observationPool.length },
+      summary: { officialMatches: response.stats.unionCount, analyzableMatches: pipelineMetrics.analyzedMatches, scannedMatches: pipelineMetrics.scannedMatches, decisionReadyMatches: pipelineMetrics.decisionReadyMatches, featuredMatches: pipelineMetrics.featuredMatches, failedMatches: pipelineMetrics.excludedMatches, runtimeFailedMatches: attempted.length - decisions.length, formalCount: formalPicks.length, observationCount: observationPicks.length, dailyCandidateCount: dailyCandidatePicks.length, observationPoolCount: observationPool.length, dailyCandidatePoolCount: dailyCandidatePool.length },
+      pipelineMetrics,
       nextRefreshAt: this.nextRefreshAt(),
-      data: [...formalPicks, ...observationPicks].slice(0, 5),
+      data: displayed,
       autoExecution: false,
     };
   }
@@ -68,7 +87,7 @@ export class AIDecisionService {
     const riskScore = ({ LOW: 100, MEDIUM: 65, HIGH: 30, UNKNOWN: 45 } as Record<string, number>)[analysis.riskLevel] ?? 45;
     const confidence = analysis.confidence?.score ?? 0;
     const score = Math.round(confidence * 0.4 + completeness * 0.25 + riskScore * 0.2 + historicalStability * 0.15);
-    const grade: Grade = analysis.analysisDataLevel === "FULL" && score >= 75 && confidence >= 70 && completeness >= 75 && analysis.riskLevel !== "HIGH" ? "A" : score >= 55 ? "B" : "C";
+    const { grade } = this.tiers.classify({ analysisDataLevel: analysis.analysisDataLevel, score, confidence, completeness, riskLevel: analysis.riskLevel });
     const direction = this.direction(analysis);
     const decision = {
       grade,

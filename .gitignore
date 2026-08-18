@@ -13,6 +13,10 @@ coverage/
 screenshots/
 runtime-logs/
 backend/public/uploads/payment-qrcodes/
+backups/
+*.dump
+*.sql.gz
+deploy/runtime/
 
 # Local databases and compiler caches
 *.db

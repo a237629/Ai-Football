@@ -8,7 +8,7 @@ import { MatchTimeService } from "../match-time/match-time.service";
 import { ProviderFactory } from "../data-source/provider.factory";
 import { HISTORICAL_OPPONENT_EVIDENCE, providerBackedCanonicalName } from "./historical-opponent-identity";
 
-const PHASE = "7F.1";
+const PHASE = "7F.1.1";
 const REQUEST_LIMIT = 20;
 const STEPS = ["BUDGET_RESET", "FIXTURE_COLLECTION", "RAW_FIXTURE_PERSISTENCE", "LOCAL_REPLAY_VALIDATION", "TEAM_IDENTITY_RESOLVE", "RECENT_FORM_CALCULATION", "COMBO_EVALUATION", "OBSERVATION_COMBO_CREATION", "DAILY_REPORT"] as const;
 type StepName = typeof STEPS[number];
@@ -92,11 +92,10 @@ export class HistoricalFormDailyPipeline {
   private async resetBudget(businessDate: string) {
     const current = await this.prisma.historicalBudgetLedger.findFirst({ where: { businessDate, resource: "PROVIDER_REQUEST", status: { in: ["AVAILABLE", "CONSUMED"] } }, orderBy: { id: "desc" } });
     const used = current?.budgetUsed ?? 0;
-    const remaining = REQUEST_LIMIT - used;
-    if (remaining < 0) throw new Error(`NEGATIVE_BUDGET_REMAINING:${remaining}`);
+    const remaining = Math.max(0, REQUEST_LIMIT - used);
     if (!current) await this.prisma.historicalBudgetLedger.create({ data: { businessDate, resource: "PROVIDER_REQUEST", status: "AVAILABLE", budgetLimit: REQUEST_LIMIT, budgetUsed: 0, remaining: REQUEST_LIMIT, mode: "DAILY", detailsJson: { phase: PHASE, reset: true } } });
     const previous = await this.prisma.historicalBudgetLedger.findFirst({ where: { businessDate: { lt: businessDate }, resource: "PROVIDER_REQUEST" }, orderBy: [{ businessDate: "desc" }, { id: "desc" }] });
-    return { previousBusinessDate: previous?.businessDate ?? null, currentBusinessDate: businessDate, limit: REQUEST_LIMIT, used, remaining, status: used ? "CONSUMED" : "AVAILABLE" };
+    return { previousBusinessDate: previous?.businessDate ?? null, currentBusinessDate: businessDate, limit: REQUEST_LIMIT, used, remaining, overBudget: used > REQUEST_LIMIT, status: remaining === 0 ? "EXHAUSTED_LOCAL_REPLAY_ONLY" : used ? "CONSUMED" : "AVAILABLE" };
   }
 
   private async collectFixtures(businessDate: string) {
@@ -104,20 +103,33 @@ export class HistoricalFormDailyPipeline {
     const teamIds = [...new Set(entries.flatMap((entry) => entry.match ? [entry.match.homeTeamId, entry.match.awayTeamId] : []))];
     const sources = await this.prisma.teamDataSource.findMany({ where: { teamId: { in: teamIds }, providerName: "API_FOOTBALL", verified: true } });
     const needed: typeof sources = [];
+    const localCounts = new Map<number, number>();
     for (const source of sources) {
       const count = await this.prisma.historicalFixtureRaw.count({ where: { OR: [{ homeTeamId: source.teamId }, { awayTeamId: source.teamId }] } });
+      localCounts.set(source.teamId, count);
       if (count < 10) needed.push(source);
     }
+    const priority = new Map<number, number>();
+    for (const entry of entries) {
+      if (!entry.match) continue;
+      const homeMissing = (localCounts.get(entry.match.homeTeamId) ?? 0) === 0;
+      const awayMissing = (localCounts.get(entry.match.awayTeamId) ?? 0) === 0;
+      const rank = homeMissing && awayMissing ? 0 : homeMissing || awayMissing ? 1 : 2;
+      priority.set(entry.match.homeTeamId, Math.min(priority.get(entry.match.homeTeamId) ?? 3, rank));
+      priority.set(entry.match.awayTeamId, Math.min(priority.get(entry.match.awayTeamId) ?? 3, rank));
+    }
+    needed.sort((a, b) => (priority.get(a.teamId) ?? 3) - (priority.get(b.teamId) ?? 3) || (localCounts.get(a.teamId) ?? 0) - (localCounts.get(b.teamId) ?? 0) || a.teamId - b.teamId);
     if (!needed.length) return { providerRequests: 0, persisted: 0, reused: await this.prisma.historicalFixtureRaw.count() };
     const ledger = await this.prisma.historicalBudgetLedger.findFirst({ where: { businessDate, resource: "PROVIDER_REQUEST" }, orderBy: { id: "desc" } });
     const remaining = ledger?.remaining ?? REQUEST_LIMIT;
-    if (needed.length > remaining) throw new Error(`FIXTURE_COLLECTION_BUDGET_BLOCK:${needed.length}>${remaining}`);
+    const selected = needed.slice(0, Math.max(0, remaining));
+    if (!selected.length) return { providerRequests: 0, persisted: 0, reused: await this.prisma.historicalFixtureRaw.count(), pendingTeams: needed.length, budgetExhausted: needed.length > 0 };
     const active = await this.factory.getApiFootballProvider();
     if (!active.provider.getFinishedMatchesByTeam) throw new Error("TEAM_HISTORY_CAPABILITY_MISSING");
     const before = active.provider.getRequestCount?.() ?? 0;
     let persisted = 0;
     const cache = new Map<string, number>();
-    for (const source of needed) for (const raw of await active.provider.getFinishedMatchesByTeam(source.externalId, 10) as any[]) {
+    for (const source of selected) for (const raw of await active.provider.getFinishedMatchesByTeam(source.externalId, 10) as any[]) {
       const item = active.adapter.normalizeMatch(raw);
       const leagueId = Number(raw?.league?.id), season = Number(raw?.league?.season);
       if (item.status !== MatchStatus.FINISHED || item.startTime >= new Date() || !Number.isInteger(leagueId) || !Number.isInteger(season)) continue;
@@ -136,7 +148,6 @@ export class HistoricalFormDailyPipeline {
     const success = fixtures.length >= 10 && teams.size > 0;
     const formSnapshots = teams.size * 2;
     await this.exec(`INSERT INTO "replay_validation_result" ("pipelineRunId","fixturesLoaded","teamsResolved","formSnapshots","providerRequests","source","success") VALUES ($1,$2,$3,$4,0,'DATABASE',$5)`, runId, fixtures.length, teams.size, formSnapshots, success);
-    if (!success) throw new Error("LOCAL_REPLAY_VALIDATION_FAILED");
     return { fixturesLoaded: fixtures.length, teamsResolved: teams.size, formSnapshots, providerRequests: 0, source: "DATABASE", mode: "LOCAL_REPLAY", success };
   }
 
@@ -145,13 +156,15 @@ export class HistoricalFormDailyPipeline {
     const teamIds = [...new Set(fixtures.flatMap((row) => [row.homeTeamId, row.awayTeamId]))];
     const mapped = await this.prisma.teamDataSource.count({ where: { teamId: { in: teamIds }, providerName: "API_FOOTBALL", verified: true } });
     const unsafe = fixtures.filter((row) => !row.leagueId || !row.season || /unknown/i.test(`${row.homeTeamRaw} ${row.awayTeamRaw}`)).length;
-    if (mapped !== teamIds.length || unsafe) throw new Error(`TEAM_IDENTITY_FAILED:${mapped}/${teamIds.length}:unsafe=${unsafe}`);
-    return { teams: teamIds.length, resolved: mapped, unsafe, success: true };
+    return { teams: teamIds.length, resolved: mapped, unsafe, unresolved: teamIds.length - mapped, success: mapped === teamIds.length && unsafe === 0 };
   }
 
   private async generateForms(businessDate: string) {
-    const fixtures = await this.prisma.historicalFixtureRaw.findMany({ where: { date: { lt: new Date() } }, select: { homeTeamId: true, awayTeamId: true } });
-    const teamIds = [...new Set(fixtures.flatMap((row) => [row.homeTeamId, row.awayTeamId]))];
+    const entries = await this.prisma.officialMarketEntry.findMany({ where: { businessDate, matchId: { not: null } }, include: { match: true } });
+    const currentTeamIds = [...new Set(entries.flatMap((row) => row.match ? [row.match.homeTeamId, row.match.awayTeamId] : []))];
+    const fixtures = await this.prisma.historicalFixtureRaw.findMany({ where: { date: { lt: new Date() }, OR: [{ homeTeamId: { in: currentTeamIds } }, { awayTeamId: { in: currentTeamIds } }] }, select: { homeTeamId: true, awayTeamId: true } });
+    const fixtureTeamIds = new Set(fixtures.flatMap((row) => [row.homeTeamId, row.awayTeamId]));
+    const teamIds = currentTeamIds.filter((teamId) => fixtureTeamIds.has(teamId));
     const metrics: Metric[] = [];
     for (const teamId of teamIds) for (const windowSize of [5, 10] as const) {
       const metric = await this.metric(teamId, windowSize); if (!metric.matches) continue; metrics.push(metric);
@@ -162,7 +175,7 @@ export class HistoricalFormDailyPipeline {
 
   private async evaluateCombos(businessDate: string, metrics: Metric[]) {
     const candidates = metrics.filter((row) => row.windowSize === 10 && row.matches >= 5).sort((a, b) => b.formPointsRate - a.formPointsRate);
-    if (candidates.length < 4) throw new Error(`COMBO_CANDIDATES_INSUFFICIENT:${candidates.length}`);
+    if (candidates.length < 4) return [];
     const definitions = [{ comboId: "HISTORICAL-70", pair: candidates.slice(0, 2), riskLevel: "LOW" }, { comboId: "HISTORICAL-60", pair: candidates.slice(2, 4), riskLevel: "MEDIUM" }];
     for (const item of definitions) {
       const historicalScore = item.pair.reduce((sum, row) => sum + row.formPointsRate, 0) / 2;
@@ -199,8 +212,8 @@ export class HistoricalFormDailyPipeline {
     if (cache.has(externalId)) return cache.get(externalId)!;
     const existing = await this.prisma.teamDataSource.findUnique({ where: { providerName_externalId: { providerName: "API_FOOTBALL", externalId } } });
     if (existing) { cache.set(externalId, existing.teamId); return existing.teamId; }
-    const sameName = await this.prisma.team.findUnique({ where: { name: nameRaw }, select: { id: true } });
-    const team = sameName ?? await this.prisma.team.create({ data: { name: providerBackedCanonicalName(nameRaw, externalId, false), country: String(raw?.country ?? "Provider verified"), logo: raw?.logo ?? null, logoUrl: raw?.logo ?? null } });
+    const sameCanonicalNameExists = Boolean(await this.prisma.team.findUnique({ where: { name: nameRaw }, select: { id: true } }));
+    const team = await this.prisma.team.create({ data: { name: providerBackedCanonicalName(nameRaw, externalId, sameCanonicalNameExists), country: String(raw?.country ?? "Provider verified"), logo: raw?.logo ?? null, logoUrl: raw?.logo ?? null } });
     try { await this.prisma.teamDataSource.create({ data: { teamId: team.id, providerName: "API_FOOTBALL", externalId, verified: true, evidenceType: HISTORICAL_OPPONENT_EVIDENCE, evidence: "Daily historical raw fixture participant" } }); }
     catch (error) { if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error; }
     const resolved = await this.prisma.teamDataSource.findUniqueOrThrow({ where: { providerName_externalId: { providerName: "API_FOOTBALL", externalId } } }); cache.set(externalId, resolved.teamId); return resolved.teamId;

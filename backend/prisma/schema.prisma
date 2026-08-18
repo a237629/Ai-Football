@@ -92,39 +92,42 @@ enum OddsV2Phase {
 }
 
 model User {
-  id                    Int                    @id @default(autoincrement())
-  phone                 String                 @unique
-  passwordHash          String
-  nickname              String?
-  username              String                 @unique
-  avatar                String?
-  gender                String                 @default("UNKNOWN")
-  role                  String                 @default("USER")
-  status                String                 @default("ACTIVE")
-  phoneVerified         Boolean                @default(false)
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
-  favorites             UserFavorite[]
-  favoriteMatches       FavoriteMatch[]
-  matchFollows          MatchFollow[]
-  membershipTier        String                 @default("FREE")
-  membershipExpiresAt   DateTime?              @db.Timestamptz(3)
-  aiChallenges          AIChallenge[]
-  tradingExperiments    TradingExperiment[]
-  membership            Membership?
-  userEvents            UserEvent[]
-  aiHistory             UserAIHistory[]
-  quotas                UserQuota[]
-  dailyTasks            DailyTask[]
-  notifications         Notification[]
-  subscriptions         Subscription[]
-  subscriptionOrders    SubscriptionOrder[]
-  subscriptionUpgrades  SubscriptionUpgrade[]
-  subscriptionAuditLogs SubscriptionAuditLog[]
+  id                         Int                         @id @default(autoincrement())
+  phone                      String                      @unique
+  passwordHash               String
+  nickname                   String?
+  username                   String                      @unique
+  avatar                     String?
+  gender                     String                      @default("UNKNOWN")
+  role                       String                      @default("USER")
+  cohort                     String                      @default("NORMAL")
+  status                     String                      @default("ACTIVE")
+  phoneVerified              Boolean                     @default(false)
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  favorites                  UserFavorite[]
+  favoriteMatches            FavoriteMatch[]
+  matchFollows               MatchFollow[]
+  membershipTier             String                      @default("FREE")
+  membershipExpiresAt        DateTime?                   @db.Timestamptz(3)
+  aiChallenges               AIChallenge[]
+  tradingExperiments         TradingExperiment[]
+  membership                 Membership?
+  userEvents                 UserEvent[]
+  aiHistory                  UserAIHistory[]
+  quotas                     UserQuota[]
+  dailyTasks                 DailyTask[]
+  notifications              Notification[]
+  subscriptions              Subscription[]
+  subscriptionOrders         SubscriptionOrder[]
+  subscriptionUpgrades       SubscriptionUpgrade[]
+  subscriptionAuditLogs      SubscriptionAuditLog[]
   manualPaymentConfirmations ManualPaymentConfirmation[] @relation("ManualPaymentUser")
   manualPaymentIssues        ManualPaymentIssue[]
   manualRefundConfirmations  ManualRefundConfirmation[]  @relation("ManualRefundUser")
-  paymentAdminActions        PaymentAdminAction[]         @relation("PaymentAdminActor")
+  paymentAdminActions        PaymentAdminAction[]        @relation("PaymentAdminActor")
+  commercialAnalyticsEvents  CommercialAnalyticsEvent[]
+  betaFeedback               BetaFeedback[]
 }
 
 model Membership {
@@ -142,21 +145,21 @@ model Membership {
 }
 
 model SubscriptionProduct {
-  id            Int                 @id @default(autoincrement())
-  code          String              @unique
-  plan          String
-  displayName   String
-  positioning   String
-  amount        Int
-  currency      String              @default("CNY")
-  billingPeriod String
-  entitlements  Json
-  active        Boolean             @default(true)
-  sortOrder     Int                 @default(0)
-  createdAt     DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime            @updatedAt @db.Timestamptz(3)
-  subscriptions Subscription[]
-  orders        SubscriptionOrder[]
+  id             Int                 @id @default(autoincrement())
+  code           String              @unique
+  plan           String
+  displayName    String
+  positioning    String
+  amount         Int
+  currency       String              @default("CNY")
+  billingPeriod  String
+  entitlements   Json
+  active         Boolean             @default(true)
+  sortOrder      Int                 @default(0)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+  subscriptions  Subscription[]
+  orders         SubscriptionOrder[]
   paymentQrCodes PaymentQrCode[]
 
   @@index([plan, active, sortOrder])
@@ -191,39 +194,40 @@ model Subscription {
 }
 
 model SubscriptionOrder {
-  id               BigInt                @id @default(autoincrement())
-  orderNo          String                @unique
-  userId           Int
-  productId        Int
-  subscriptionId   BigInt?
-  amount           Int
-  clientAmount     Int?
-  currency         String
-  status           String                @default("CREATED")
-  commercialAction String                @default("PURCHASE")
-  expiresAt        DateTime?             @db.Timestamptz(3)
-    refundedAt       DateTime?             @db.Timestamptz(3)
-    paymentProvider  String                @default("SANDBOX")
-    paymentQrCodeId  Int?
-    submittedAt      DateTime?             @db.Timestamptz(3)
-    lastReviewedAt   DateTime?             @db.Timestamptz(3)
-    reviewCount      Int                   @default(0)
-    conflictStatus   String?
-  version          Int                   @default(0)
-  sandbox          Boolean               @default(true)
-  paidAt           DateTime?             @db.Timestamptz(3)
-  createdAt        DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime              @updatedAt @db.Timestamptz(3)
-  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  product          SubscriptionProduct   @relation(fields: [productId], references: [id], onDelete: Restrict)
-  subscription     Subscription?         @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
-  events           PaymentEvent[]
-    upgrades         SubscriptionUpgrade[]
-    paymentQrCode    PaymentQrCode?        @relation(fields: [paymentQrCodeId], references: [id], onDelete: SetNull)
-    manualConfirmation ManualPaymentConfirmation?
-    manualIssues     ManualPaymentIssue[]
-    manualRefunds    ManualRefundConfirmation[]
-    paymentAdminActions PaymentAdminAction[]
+  id                        BigInt                     @id @default(autoincrement())
+  orderNo                   String                     @unique
+  userId                    Int
+  productId                 Int
+  subscriptionId            BigInt?
+  amount                    Int
+  clientAmount              Int?
+  currency                  String
+  status                    String                     @default("CREATED")
+  commercialAction          String                     @default("PURCHASE")
+  expiresAt                 DateTime?                  @db.Timestamptz(3)
+  refundedAt                DateTime?                  @db.Timestamptz(3)
+  paymentProvider           String                     @default("SANDBOX")
+  paymentQrCodeId           Int?
+  submittedAt               DateTime?                  @db.Timestamptz(3)
+  lastReviewedAt            DateTime?                  @db.Timestamptz(3)
+  reviewCount               Int                        @default(0)
+  conflictStatus            String?
+  version                   Int                        @default(0)
+  sandbox                   Boolean                    @default(true)
+  paidAt                    DateTime?                  @db.Timestamptz(3)
+  createdAt                 DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt                 DateTime                   @updatedAt @db.Timestamptz(3)
+  user                      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product                   SubscriptionProduct        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  subscription              Subscription?              @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  events                    PaymentEvent[]
+  upgrades                  SubscriptionUpgrade[]
+  paymentQrCode             PaymentQrCode?             @relation(fields: [paymentQrCodeId], references: [id], onDelete: SetNull)
+  manualConfirmation        ManualPaymentConfirmation?
+  manualIssues              ManualPaymentIssue[]
+  manualRefunds             ManualRefundConfirmation[]
+  paymentAdminActions       PaymentAdminAction[]
+  commercialAnalyticsEvents CommercialAnalyticsEvent[]
 
   @@index([userId, status, createdAt])
   @@map("subscription_order")
@@ -238,6 +242,7 @@ model PaymentQrCode {
   imageUrl  String
   status    String              @default("STANDBY")
   priority  Int                 @default(0)
+  isTest    Boolean             @default(false)
   createdAt DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt DateTime            @updatedAt @db.Timestamptz(3)
   product   SubscriptionProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
@@ -245,6 +250,24 @@ model PaymentQrCode {
 
   @@index([provider, productId, status, priority])
   @@map("payment_qr_code")
+}
+
+model CommercialAnalyticsEvent {
+  id          BigInt             @id @default(autoincrement())
+  userId      Int?
+  event       String
+  productCode String?
+  orderId     BigInt?
+  dedupeKey   String             @unique
+  metadata    Json?
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  user        User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  order       SubscriptionOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([event, createdAt])
+  @@index([userId, event, createdAt])
+  @@index([productCode, event, createdAt])
+  @@map("commercial_analytics_event")
 }
 
 model ManualPaymentConfirmation {
@@ -294,18 +317,78 @@ model ManualRefundConfirmation {
 }
 
 model PaymentAdminAction {
-  id          BigInt            @id @default(autoincrement())
+  id          BigInt             @id @default(autoincrement())
   adminUserId Int
   orderId     BigInt?
   action      String
   context     Json?
-  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
-  admin       User              @relation("PaymentAdminActor", fields: [adminUserId], references: [id], onDelete: Restrict)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  admin       User               @relation("PaymentAdminActor", fields: [adminUserId], references: [id], onDelete: Restrict)
   order       SubscriptionOrder? @relation(fields: [orderId], references: [id], onDelete: SetNull)
 
   @@index([adminUserId, action, createdAt])
   @@index([orderId, createdAt])
   @@map("payment_admin_action")
+}
+
+model BetaOperationalIncident {
+  id               BigInt    @id @default(autoincrement())
+  fingerprint      String    @unique
+  type             String
+  severity         String
+  status           String    @default("OPEN")
+  title            String
+  message          String
+  details          Json?
+  detectedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  acknowledgedAt   DateTime? @db.Timestamptz(3)
+  acknowledgedBy   Int?
+  resolvedAt       DateTime? @db.Timestamptz(3)
+  resolvedBy       Int?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([status, severity, detectedAt])
+  @@map("beta_operational_incident")
+}
+
+model DailyBetaOperationsSnapshot {
+  id          BigInt   @id @default(autoincrement())
+  date        String   @unique
+  metrics     Json
+  healthLevel String
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("daily_beta_operations_snapshot")
+}
+
+model BetaFeedback {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int
+  category  String
+  message   String
+  page      String?
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@map("beta_feedback")
+}
+
+model ApplicationHttpError {
+  id         BigInt   @id @default(autoincrement())
+  method     String
+  path       String
+  statusCode Int
+  occurredAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([occurredAt, statusCode])
+  @@map("application_http_error")
 }
 
 model PaymentEvent {
@@ -982,23 +1065,26 @@ model MatchAnalysisDetailSnapshot {
 }
 
 model ComboPlan {
-  id                  BigInt               @id @default(autoincrement())
-  businessDate        String
-  riskMode            String
-  comboType           String
-  comboVersion        String
-  totalOdds           Decimal              @db.Decimal(12, 5)
-  modelHitProbability Decimal              @db.Decimal(8, 6)
-  dataCompleteness    Int
-  comboScore          Decimal              @db.Decimal(8, 4)
-  status              String               @default("PUBLISHED")
-  generatedAt         DateTime             @db.Timestamptz(3)
-  expiresAt           DateTime             @db.Timestamptz(3)
-  lockedAt            DateTime             @db.Timestamptz(3)
-  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
-  legs                ComboLeg[]
-  challengeDailyPlans ChallengeDailyPlan[]
-  experiments         TradingExperiment[]
+  id                    BigInt               @id @default(autoincrement())
+  businessDate          String
+  riskMode              String
+  comboType             String
+  comboVersion          String
+  qualification         String               @default("FORMAL")
+  originalQualification String?
+  tierAuditJson         Json?
+  totalOdds             Decimal              @db.Decimal(12, 5)
+  modelHitProbability   Decimal              @db.Decimal(8, 6)
+  dataCompleteness      Int
+  comboScore            Decimal              @db.Decimal(8, 4)
+  status                String               @default("PUBLISHED")
+  generatedAt           DateTime             @db.Timestamptz(3)
+  expiresAt             DateTime             @db.Timestamptz(3)
+  lockedAt              DateTime             @db.Timestamptz(3)
+  createdAt             DateTime             @default(now()) @db.Timestamptz(3)
+  legs                  ComboLeg[]
+  challengeDailyPlans   ChallengeDailyPlan[]
+  experiments           TradingExperiment[]
 
   @@index([businessDate, riskMode, status])
   @@index([generatedAt])
@@ -1006,26 +1092,27 @@ model ComboPlan {
 }
 
 model ComboLeg {
-  id                  BigInt                @id @default(autoincrement())
-  comboPlanId         BigInt
-  matchId             Int
-  analysisSnapshotId  BigInt
-  sportterySnapshotId BigInt
-  marketType          String
-  selection           String
-  lineKey             String
-  lineValue           Decimal?              @db.Decimal(10, 4)
-  officialOdds        Decimal               @db.Decimal(12, 5)
-  modelProbability    Decimal               @db.Decimal(8, 6)
-  marketProbability   Decimal               @db.Decimal(8, 6)
-  edge                Decimal               @db.Decimal(8, 6)
-  legScore            Decimal               @db.Decimal(8, 4)
-  result              String?
-  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
-  comboPlan           ComboPlan             @relation(fields: [comboPlanId], references: [id], onDelete: Cascade)
-  match               Match                 @relation(fields: [matchId], references: [id], onDelete: Restrict)
-  analysisSnapshot    MatchAnalysisSnapshot @relation(fields: [analysisSnapshotId], references: [id], onDelete: Restrict)
-  sportterySnapshot   OddsSnapshotV2        @relation(fields: [sportterySnapshotId], references: [id], onDelete: Restrict)
+  id                     BigInt                @id @default(autoincrement())
+  comboPlanId            BigInt
+  matchId                Int
+  analysisSnapshotId     BigInt
+  sportterySnapshotId    BigInt
+  marketType             String
+  selection              String
+  lineKey                String
+  lineValue              Decimal?              @db.Decimal(10, 4)
+  officialOdds           Decimal               @db.Decimal(12, 5)
+  modelProbability       Decimal               @db.Decimal(8, 6)
+  marketProbability      Decimal               @db.Decimal(8, 6)
+  edge                   Decimal               @db.Decimal(8, 6)
+  legScore               Decimal               @db.Decimal(8, 4)
+  result                 String?
+  decisionTierAtCreation String                @default("NONE")
+  createdAt              DateTime              @default(now()) @db.Timestamptz(3)
+  comboPlan              ComboPlan             @relation(fields: [comboPlanId], references: [id], onDelete: Cascade)
+  match                  Match                 @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  analysisSnapshot       MatchAnalysisSnapshot @relation(fields: [analysisSnapshotId], references: [id], onDelete: Restrict)
+  sportterySnapshot      OddsSnapshotV2        @relation(fields: [sportterySnapshotId], references: [id], onDelete: Restrict)
 
   @@unique([comboPlanId, matchId])
   @@index([matchId, marketType])
@@ -1060,26 +1147,31 @@ model AIChallenge {
 }
 
 model ChallengeDailyPlan {
-  id                BigInt           @id @default(autoincrement())
-  challengeId       BigInt
-  businessDate      String
-  comboPlanId       BigInt?
-  balanceBefore     Decimal          @db.Decimal(14, 2)
-  virtualStake      Decimal          @db.Decimal(14, 2)
-  lockedTotalOdds   Decimal?         @db.Decimal(12, 5)
-  theoreticalReturn Decimal          @db.Decimal(14, 2)
-  theoreticalProfit Decimal          @db.Decimal(14, 2)
-  status            String
-  profitLoss        Decimal?         @db.Decimal(14, 2)
-  balanceAfter      Decimal?         @db.Decimal(14, 2)
-  analysisVersion   String?
-  dataCompleteness  Int?
-  publishedAt       DateTime         @default(now()) @db.Timestamptz(3)
-  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
-  settledAt         DateTime?        @db.Timestamptz(3)
-  challenge         AIChallenge      @relation(fields: [challengeId], references: [id], onDelete: Cascade)
-  comboPlan         ComboPlan?       @relation(fields: [comboPlanId], references: [id], onDelete: Restrict)
-  review            ChallengeReview?
+  id                 BigInt           @id @default(autoincrement())
+  challengeId        BigInt
+  businessDate       String
+  comboPlanId        BigInt?
+  planLevel          String           @default("NONE")
+  originalPlanLevel  String?
+  comboTierAtLock    String           @default("NONE")
+  tierCorrectionJson Json?
+  snapshotJson       Json?
+  balanceBefore      Decimal          @db.Decimal(14, 2)
+  virtualStake       Decimal          @db.Decimal(14, 2)
+  lockedTotalOdds    Decimal?         @db.Decimal(12, 5)
+  theoreticalReturn  Decimal          @db.Decimal(14, 2)
+  theoreticalProfit  Decimal          @db.Decimal(14, 2)
+  status             String
+  profitLoss         Decimal?         @db.Decimal(14, 2)
+  balanceAfter       Decimal?         @db.Decimal(14, 2)
+  analysisVersion    String?
+  dataCompleteness   Int?
+  publishedAt        DateTime         @default(now()) @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  settledAt          DateTime?        @db.Timestamptz(3)
+  challenge          AIChallenge      @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  comboPlan          ComboPlan?       @relation(fields: [comboPlanId], references: [id], onDelete: Restrict)
+  review             ChallengeReview?
 
   @@unique([challengeId, businessDate])
   @@index([businessDate, status])
@@ -1098,6 +1190,22 @@ model ChallengeReview {
   dailyPlan            ChallengeDailyPlan @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
 
   @@map("challenge_review")
+}
+
+model SmsAuthenticationEvent {
+  id          BigInt   @id @default(autoincrement())
+  phoneHash   String
+  phoneMasked String
+  ipHash      String
+  event       String
+  provider    String
+  reasonCode  String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([phoneHash, event, createdAt])
+  @@index([ipHash, event, createdAt])
+  @@index([createdAt])
+  @@map("sms_authentication_event")
 }
 
 model TradingExperiment {

@@ -9,19 +9,22 @@ export class AuthController {
 
   @Post("send-code")
   @HttpCode(HttpStatus.OK)
-  sendCode(@Body() dto: SendCodeDto) {
-    return this.authService.sendCode(dto);
+  sendCode(@Body() dto: SendCodeDto, @Req() req: any) {
+    return this.authService.sendCode(dto, req.ip);
   }
 
+  @Post("sms/send") @HttpCode(HttpStatus.OK) sendSms(@Body() dto: SendCodeDto, @Req() req: any) { return this.authService.sendCode(dto, req.ip); }
+  @Post("sms/verify") @HttpCode(HttpStatus.OK) verifySms(@Body() dto: SmsLoginDto, @Req() req: any) { return this.authService.loginWithSms(dto, req.ip); }
+
   @Post("register")
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  register(@Body() dto: RegisterDto, @Req() req: any) {
+    return this.authService.register(dto, req.ip);
   }
 
   @Post("login/sms")
   @HttpCode(HttpStatus.OK)
-  loginWithSms(@Body() dto: SmsLoginDto) {
-    return this.authService.loginWithSms(dto);
+  loginWithSms(@Body() dto: SmsLoginDto, @Req() req: any) {
+    return this.authService.loginWithSms(dto, req.ip);
   }
 
   @Post("login/password")
@@ -40,6 +43,13 @@ export class AuthController {
   @Post("me/change-password") @UseGuards(AuthGuard("jwt")) changePassword(@Req() req: { user: { userId: number } }, @Body() dto: ChangePasswordDto) { return this.authService.changePassword(req.user.userId, dto); }
   @Get("me/devices") @UseGuards(AuthGuard("jwt")) devices() { return { data: [{ id: "current", name: "当前浏览器", status: "当前设备", lastActiveAt: new Date().toISOString() }] }; }
   @Delete("me/account") @UseGuards(AuthGuard("jwt")) deactivate(@Req() req: { user: { userId: number } }) { return this.authService.deactivate(req.user.userId); }
+}
+
+@Controller("api/auth/sms")
+export class SmsAuthController {
+  constructor(private readonly authService: AuthService) {}
+  @Post("send") @HttpCode(HttpStatus.OK) send(@Body() dto: SendCodeDto, @Req() req: any) { return this.authService.sendCode(dto, req.ip); }
+  @Post("verify") @HttpCode(HttpStatus.OK) verify(@Body() dto: SmsLoginDto, @Req() req: any) { return this.authService.loginWithSms(dto, req.ip); }
 }
 
 @Controller("api/users") @UseGuards(AuthGuard("jwt"))

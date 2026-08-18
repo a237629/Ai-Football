@@ -6,8 +6,12 @@ import { SandboxSubscriptionService } from "./sandbox-subscription.service";
 import { AdminGuard } from "./admin.guard";
 import { ManualAlipayPaymentAdapter } from "./manual-alipay-payment.service";
 import { PaymentAssetStorageService } from "./payment-asset-storage.service";
+import { CommercialAnalyticsService } from "./commercial-analytics.service";
 type AuthRequest = { user: { userId: number; role: string } };
 type UploadedQrFile = { originalname: string; mimetype: string; size: number; buffer: Buffer };
+
+@Controller("api/commercial-analytics") @UseGuards(AuthGuard("jwt"))
+export class CommercialAnalyticsController { constructor(private readonly analytics:CommercialAnalyticsService){} @Post("event") event(@Req()req:AuthRequest,@Body()body:{event:string;productCode?:string;orderNo?:string}){return this.analytics.client(req.user.userId,body.event,body.productCode,body.orderNo)} }
 
 @Controller("api/subscription-products") export class SubscriptionProductController { constructor(private readonly products: SubscriptionProductService) {} @Get() list() { return this.products.catalog(); } }
 @Controller("api/subscriptions") @UseGuards(AuthGuard("jwt"))
@@ -28,6 +32,7 @@ export class SubscriptionController {
 export class ManualPaymentController {
   constructor(private readonly manual: ManualAlipayPaymentAdapter) {}
   @Get(":orderNo") get(@Req() req: AuthRequest, @Param("orderNo") orderNo: string) { return this.manual.getOrder(req.user.userId, orderNo); }
+  @Get() config(@Req() req: AuthRequest) { return this.manual.configFor(req.user.userId); }
   @Post(":orderNo/submitted") submit(@Req() req: AuthRequest, @Param("orderNo") orderNo: string) { return this.manual.submit(req.user.userId, orderNo); }
 }
 

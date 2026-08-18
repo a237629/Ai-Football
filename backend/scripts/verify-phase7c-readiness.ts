@@ -8,13 +8,14 @@ import { MembershipFeatureGateService } from "../src/modules/phase7a/membership-
 import { EntitlementService } from "../src/modules/commercial/entitlement.service";
 import { SubscriptionProductService } from "../src/modules/commercial/subscription-product.service";
 import { TradingLabV1Service } from "../src/modules/phase7a/trading-lab-v1.service";
+import { DecisionTierService } from "../src/modules/phase7a/decision-tier.service";
 
 async function main() {
   const prisma = new PrismaService(); await prisma.$connect();
   const time = new MatchTimeService(); const businessDate = "2026-08-11";
   const readiness = new Phase7ReadinessService(prisma, time);
   const analysis = new AnalysisV1Service(prisma, time);
-  const combo = new ComboEngineV1Service(prisma, time);
+  const combo = new ComboEngineV1Service(prisma, time, new DecisionTierService(prisma));
   const membership = new MembershipFeatureGateService(prisma, new EntitlementService(prisma), new SubscriptionProductService(prisma));
   const trading = new TradingLabV1Service(prisma, time, membership);
   const before = await readiness.get(businessDate);

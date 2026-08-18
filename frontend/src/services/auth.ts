@@ -20,8 +20,8 @@ export const authApi = {
     const { data } = await http.post<AuthResponse>("/auth/login/sms", payload);
     return data;
   },
-  async sendCode(phone: string, purpose: "LOGIN" | "REGISTER") {
-    const { data } = await http.post<{ code: string; expiresIn: number }>("/auth/send-code", { phone, purpose });
+  async sendCode(phone: string, _purpose: "LOGIN" | "REGISTER") {
+    const { data } = await http.post<{ success: boolean; cooldownSeconds: number; expiresIn: number }>("/api/auth/sms/send", { phone });
     return data;
   },
   async summary() {

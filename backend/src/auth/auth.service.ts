@@ -10,29 +10,20 @@ import * as bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
 import { PrismaService } from "../prisma/prisma.service";
 import { ChangePasswordDto, PasswordLoginDto, RegisterDto, SendCodeDto, SmsLoginDto, UpdateProfileDto } from "./dto/auth.dto";
-
-type VerificationCode = { code: string; expiresAt: number };
+import { SmsVerificationService } from "./sms-verification.service";
 
 @Injectable()
 export class AuthService {
-  private readonly verificationCodes = new Map<string, VerificationCode>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
+    private readonly sms: SmsVerificationService,
   ) {}
 
-  sendCode(dto: SendCodeDto) {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    this.verificationCodes.set(dto.phone, {
-      code,
-      expiresAt: Date.now() + 5 * 60 * 1000,
-    });
-    return { message: "Mock verification code generated", expiresIn: 300, code };
-  }
+  sendCode(dto: SendCodeDto, ip = "unknown") { return this.sms.send(dto.phone, ip); }
 
-  async register(dto: RegisterDto) {
-    this.verifyCode(dto.phone, dto.code);
+  async register(dto: RegisterDto, ip = "unknown") {
+    await this.sms.verify(dto.phone, dto.code, ip);
     const existingUser = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
     if (existingUser) throw new ConflictException("Phone number is already registered");
 
@@ -45,12 +36,11 @@ export class AuthService {
         phoneVerified: true,
       },
     });
-    this.verificationCodes.delete(dto.phone);
     return this.createAuthResponse(user);
   }
 
-  async loginWithSms(dto: SmsLoginDto) {
-    this.verifyCode(dto.phone, dto.code);
+  async loginWithSms(dto: SmsLoginDto, ip = "unknown") {
+    await this.sms.verify(dto.phone, dto.code, ip);
 
     let user = await this.prisma.user.findUnique({ where: { phone: dto.phone } });
 
@@ -74,7 +64,6 @@ export class AuthService {
         data: { phoneVerified: true },
       });
     }
-    this.verificationCodes.delete(dto.phone);
     return this.createAuthResponse(user);
   }
 
@@ -99,7 +88,7 @@ export class AuthService {
     if (!user) throw new UnauthorizedException("用户不存在或登录已失效");
     const { passwordHash: _passwordHash, ...safeUser } = user;
     return {
-      user: safeUser,
+      user: { ...safeUser, phone: safeUser.phone.replace(/^(\d{3})\d{4}(\d{4})$/, "$1****$2") },
       stats: { favoriteCount, followCount, recentViewedCount: aiViews + pickViews + reviewViews, aiViews, pickViews, reviewViews },
       membership: {
         status: user.membershipTier,
@@ -132,15 +121,6 @@ export class AuthService {
 
   private async nextUsername(){for(let attempt=0;attempt<10;attempt+=1){const suffix=Math.floor(10000+Math.random()*90000);const username=`AI用户_${suffix}`;if(!await this.prisma.user.findUnique({where:{username}}))return username;}return `AI用户_${Date.now().toString().slice(-8)}`;}
   private async ensureProfile(userId:number){const row=await this.prisma.user.findUnique({where:{id:userId},select:{username:true}});if(row&&!row.username)await this.prisma.user.update({where:{id:userId},data:{username:await this.nextUsername()}});}
-
-  private verifyCode(phone: string, code: string) {
-    const saved = this.verificationCodes.get(phone);
-    if (!saved || saved.expiresAt < Date.now()) {
-      this.verificationCodes.delete(phone);
-      throw new BadRequestException("验证码不存在或已过期");
-    }
-    if (saved.code !== code) throw new BadRequestException("验证码错误，请重新输入");
-  }
 
   private async getActiveUser(phone: string) {
     const user = await this.prisma.user.findUnique({ where: { phone } });

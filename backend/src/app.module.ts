@@ -19,9 +19,10 @@ import { DailyBootstrapModule } from "./modules/daily-bootstrap/daily-bootstrap.
 import { Phase7AModule } from "./modules/phase7a/phase7a.module";
 import { UserGrowthModule } from "./modules/user-growth/user-growth.module";
 import { CommercialModule } from "./modules/commercial/commercial.module";
+import { OperationalHealthModule } from "./modules/operational-health/operational-health.module";
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, CommercialModule, MatchTimeModule, TranslationModule, CompetitionFilterModule, AuthModule, TeamIntelligenceModule, MatchModule, FavoriteModule, FollowModule, DataProviderModule, DataCenterModule, OfficialMatchModule, AdminSyncModule, OddsV2Module, DailyBootstrapModule, UserGrowthModule, Phase7AModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, MatchTimeModule, OperationalHealthModule, CommercialModule, TranslationModule, CompetitionFilterModule, AuthModule, TeamIntelligenceModule, MatchModule, FavoriteModule, FollowModule, DataProviderModule, DataCenterModule, OfficialMatchModule, AdminSyncModule, OddsV2Module, DailyBootstrapModule, UserGrowthModule, Phase7AModule],
   controllers: [AppController],
 })
 export class AppModule {}

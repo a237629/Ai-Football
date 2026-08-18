@@ -116,7 +116,7 @@ export class SandboxSubscriptionService {
     await this.entitlements.invalidate(userId); return this.subscription(updated);
   }
 
-  async cancelOrder(userId: number, orderNo: string) { return this.terminalOrder(userId, orderNo, "CANCELLED"); }
+  async cancelOrder(userId: number, orderNo: string) { const row=await this.terminalOrder(userId, orderNo, "CANCELLED");return{orderNo:row.orderNo,status:row.status}; }
   async failOrder(userId: number, orderNo: string) { this.requireSandbox(); return this.terminalOrder(userId, orderNo, "FAILED"); }
   private async terminalOrder(userId: number, orderNo: string, state: "CANCELLED" | "FAILED") { const order = await this.prisma.subscriptionOrder.findUnique({ where: { orderNo } }); if (!order || order.userId !== userId) throw new NotFoundException("ORDER_NOT_FOUND"); return this.prisma.$transaction(tx => this.states.transition(order.id, state, { source: "USER_ACTION" }, tx)); }
 

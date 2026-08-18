@@ -1,0 +1,88 @@
+name: kicklens-production
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-bookworm
+    profiles: ["local-db"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kicklens}
+      POSTGRES_USER: ${POSTGRES_USER:-kicklens}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required when DATABASE_MODE=docker}
+    volumes:
+      - ${POSTGRES_DATA_DIR:-/opt/kicklens/data/postgres}:/var/lib/postgresql/data
+    networks: [kicklens-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  backend-migrate:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.production
+      target: build
+    env_file: ${BACKEND_ENV_FILE:-/opt/kicklens/env/backend.env}
+    working_dir: /app/backend
+    command: ["npx", "prisma", "migrate", "deploy"]
+    networks: [kicklens-network]
+    logging: *default-logging
+
+  backend:
+    image: kicklens-backend:${RELEASE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.production
+      target: runtime
+    restart: unless-stopped
+    env_file: ${BACKEND_ENV_FILE:-/opt/kicklens/env/backend.env}
+    volumes:
+      - ${UPLOADS_DIR:-/opt/kicklens/data/uploads}:/app/backend/public/uploads
+    ports:
+      - "127.0.0.1:3001:3001"
+    networks: [kicklens-network]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging: *default-logging
+
+  frontend:
+    image: kicklens-frontend:${RELEASE_TAG:-local}
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile.production
+      target: runtime
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:?PUBLIC_API_URL must be an HTTPS URL}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [kicklens-network]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    logging: *default-logging
+
+networks:
+  kicklens-network:
+    name: kicklens-network
+    driver: bridge

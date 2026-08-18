@@ -24,6 +24,8 @@ import { ComboEngineV1Service } from "../phase7a/combo-engine-v1.service";
 import { TradingLabV1Service } from "../phase7a/trading-lab-v1.service";
 import { DailyProductQualityService } from "./daily-product-quality.service";
 import { AnalysisCoverageBackfillService } from "../phase7a/analysis-coverage-backfill.service";
+import { HistoricalFormDailyPipeline } from "../phase7a/historical-form-daily-pipeline.service";
+import { DailyAIReportService } from "../phase7a/daily-ai-report.service";
 import {
   DAILY_BOOTSTRAP_LOCK_KEY,
   DAILY_BOOTSTRAP_MAX_RPS,
@@ -60,7 +62,9 @@ export class DailyBootstrapService {
     private readonly oddsIngestion: SportteryOddsSchedulerService,
     private readonly oddsReconciliation: SportteryOddsReconciliationService,
     private readonly analysis: AnalysisV1Service,
+    private readonly historicalForms: HistoricalFormDailyPipeline,
     private readonly analysisBackfill: AnalysisCoverageBackfillService,
+    private readonly dailyReport: DailyAIReportService,
     private readonly combos: ComboEngineV1Service,
     private readonly trading: TradingLabV1Service,
     private readonly quality: DailyProductQualityService,
@@ -241,14 +245,18 @@ export class DailyBootstrapService {
     await this.stage({ runId, ...input, bootstrapStatus: "ODDS_INGESTED", oddsIngestion });
     const oddsReconciliation = await this.oddsReconciliation.reconcile(businessDate);
     await this.stage({ runId, ...input, bootstrapStatus: "ODDS_RECONCILED", oddsReconciliation });
+    // Historical form is an enrichment dependency, not a global gate: each match
+    // still advances as far as its own available evidence permits.
+    const historicalForms = await this.historicalForms.execute(businessDate);
     const analysis = await this.analysis.generate({ businessDate, limit: 50 });
     const analysisCoverage = await this.analysisBackfill.run(businessDate);
+    const dailyReport = await this.dailyReport.generate(businessDate);
     const aiPicksDiagnosis = await this.quality.diagnosePicks(businessDate);
     const combos = await this.combos.generate({ businessDate });
     const challenge = await this.trading.ensurePublicDailyPlan(businessDate);
     const productQuality = await this.quality.evaluate(businessDate, teamAssets, oddsReconciliation);
-    await this.stage({ runId, ...input, bootstrapStatus: "PRODUCT_QUALITY_EVALUATED", analysis, analysisCoverage, aiPicksDiagnosis, combos, challenge, productQuality });
-    return { teamAssets, oddsIngestion, oddsReconciliation, analysis, analysisCoverage, aiPicksDiagnosis, combos, challenge, productQuality };
+    await this.stage({ runId, ...input, bootstrapStatus: "PRODUCT_QUALITY_EVALUATED", analysis, historicalForms, analysisCoverage, dailyReport, aiPicksDiagnosis, combos, challenge, productQuality });
+    return { teamAssets, oddsIngestion, oddsReconciliation, analysis, historicalForms, analysisCoverage, dailyReport, aiPicksDiagnosis, combos, challenge, productQuality };
   }
 
   private async quotaGate(businessDate: string, expectedCost: number) {

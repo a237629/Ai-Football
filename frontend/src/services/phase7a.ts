@@ -34,28 +34,28 @@ export type MatchAnalysisDetail = {
 };
 export type OddsTrendMarket = NonNullable<MatchAnalysisDetail["oddsTrend"]>["markets"][number];
 export type MatchDecision = { matchId:number;aggregatedMatchId:number;businessDate:string;analysisVersion:string;grade:"A"|"B"|"C";score:number;direction:string;confidence:number;summary:string;reasons:string[];risks:string[];observation:{tier:string|null;comboId:string;status:string}|null;components:{confidence:number;dataCompleteness:number;riskControl:number;historicalStability:number};probability:false;autoExecution:false;cache:{hit:boolean;key:string} };
-export type AIPick = {matchId:number;league:string;home:string;away:string;kickoffTimeBeijing:string;displayCode:string;grade:"A"|"B"|"C";score:number;confidence:number;direction:string;summary:string;level?:"FORMAL"|"OBSERVATION";reasons?:string[];risks?:string[];whyNotFormal?:string|null};
-export type AIPicks = { businessDate:string;count:number;autoExecution:false;formalPicks?:AIPick[];observationPicks?:AIPick[];summary?:{officialMatches:number;analyzableMatches:number;formalCount:number;observationCount:number};nextRefreshAt?:string;data:AIPick[] };
+export type AIPick = {matchId:number;league:string;home:string;away:string;kickoffTimeBeijing:string;displayCode:string;grade:"A"|"B"|"C";score:number;confidence:number;dataCompleteness?:number;riskLevel?:string;direction:string;summary:string;level?:"FORMAL"|"OBSERVATION"|"DAILY_CANDIDATE";reasons?:string[];risks?:string[];whyNotFormal?:string|null};
+export type AIPicks = { businessDate:string;count:number;autoExecution:false;formalPicks?:AIPick[];observationPicks?:AIPick[];dailyCandidatePicks?:AIPick[];summary?:{officialMatches:number;analyzableMatches:number;scannedMatches?:number;failedMatches?:number;formalCount:number;observationCount:number;dailyCandidateCount?:number};nextRefreshAt?:string;data:AIPick[] };
 type FormAnalysisSide = { teamId: number; name: string; windows: Array<{ windowSize: number; matches: number; won: number; drawn: number; lost: number; goalsFor: number; goalsAgainst: number; trend: string; source: string | null }> };
 export type ComparisonSide = { matches: number; won: number; drawn: number; lost: number; winRate: number | null; goalsFor: number; goalsAgainst: number };
 
 export type ComboPlan = {
-  id: string; qualification: "OFFICIAL" | "OBSERVATION"; riskMode: string; comboType: string; comboVersion: string; generatedAt: string; expiresAt: string; lockedAt: string | null; status: string;
+  id: string; qualification: "FORMAL" | "OBSERVATION" | "RESEARCH"; riskMode: string; comboType: string; comboVersion: string; generatedAt: string; expiresAt: string; lockedAt: string | null; status: string;
   totalOdds: number; modelHitProbability: number; dataCompleteness: number; confidence: number; comboScore: number;
-  legs: Array<{ id: string; officialCode?: string | null; matchId: number; match?: { league: string; home: string; away: string; kickoff: string }; marketType: string; selection: string; lineKey: string | null; lineValue: number | null; officialOdds: number; currentOdds?: number | null; oddsMovement?: number | null; modelProbability: number | null; marketProbability: number | null; edge: number | null; result: string | null }>;
+  legs: Array<{ id: string; officialCode?: string | null; lotteryCode?:string|null; matchId: number; aggregatedMatchId?:string|null;officialEntryId?:number|null;homeTeamNameZh?:string|null;awayTeamNameZh?:string|null;displayMatchName?:string|null;leagueNameZh?:string|null;kickoffTime?:string|null;marketLabel?:string;selectionLabel?:string;odds?:number;tier?:string;homeTeamLogo?:string|null;awayTeamLogo?:string|null; match?: { league: string; home: string; away: string; kickoff: string }; marketType: string; selection: string; lineKey: string | null; lineValue: number | null; officialOdds: number; currentOdds?: number | null; oddsMovement?: number | null; modelProbability: number | null; marketProbability: number | null; edge: number | null; result: string | null }>;
   virtualExample: { amount: number; theoreticalReturn: number; theoreticalProfit: number; theoreticalRoiPercent: number };
   publicChallengeEligible: boolean; notice?: string; paywall?: { requiredTier: string; cta: string } | null;
 };
 
-export type TodayCombos = { status: "OFFICIAL_AVAILABLE" | "OBSERVATION_ONLY" | "NO_PLAN"; count: number; totalAvailable: number; access: "FREE" | "ALL"; marketAvailability: Record<string, number>; officialPlans: ComboPlan[]; observationPlans: ComboPlan[]; data: ComboPlan[]; disclaimer: string };
+export type TodayCombos = { status: "FORMAL_AVAILABLE" | "OBSERVATION_ONLY" | "RESEARCH_ONLY" | "NO_PLAN"; count: number; totalAvailable: number; access: "FREE" | "ALL"; marketAvailability: Record<string, number>; officialPlans: ComboPlan[]; formalPlans?: ComboPlan[]; observationPlans: ComboPlan[]; researchPlans?: ComboPlan[]; data: ComboPlan[]; disclaimer: string };
 
 export type Challenge = {
   status?: string; id?: string; name?: string; highRiskSimulation?: boolean; virtualOnly?: boolean; day?: number; durationDays?: number;
   businessDate?: string; startBusinessDate?: string; noFormalPlanReason?: string | null; observationPlan?: ComboPlan | null;
   initialBalance?: number; currentBalance?: number; targetBalance?: number; progress?: number; cumulativeProfitLoss?: number; roi?: number; maxDrawdown?: number; winRate?: number;
-  today?: { status: string; virtualStake: number; lockedTotalOdds: number | null; theoreticalReturn: number; combo: ComboPlan | null } | null;
+  today?: { status: string; planLevel?: "FORMAL"|"OBSERVATION"|"RESEARCH"|"NONE"; virtualOnly?: boolean; virtualStake: number; lockedTotalOdds: number | null; theoreticalReturn: number; theoreticalProfit?:number; combo: ComboPlan | null } | null;
   yesterday?: { status: string; profitLoss: number | null } | null;
-  calendar?: Array<{ day?: number; date: string; status: string }>; balanceCurve?: Array<{ date: string; balance: number }>; targetCurve?: Array<{ day: number; balance: number }>; disclaimer?: string;
+  calendar?: Array<{ day?: number; date: string; status: string;planLevel?:string;virtualStake?:number;lockedTotalOdds?:number|null;theoreticalReturn?:number;result?:string|null;profitLoss?:number|null;balanceAfter?:number|null;detail?:{combo:ComboPlan|null}|null }>; balanceCurve?: Array<{ date: string; balance: number }>; targetCurve?: Array<{ day: number; balance: number }>; disclaimer?: string;
 };
 
 export type MembershipTier = { plan:"FREE"|"PRO"|"PRO_PLUS";displayName:string;positioning:string;monthly:number;yearly:number;monthlyProductCode:string;yearlyProductCode:string;yearlySavings:number;features:readonly string[] };

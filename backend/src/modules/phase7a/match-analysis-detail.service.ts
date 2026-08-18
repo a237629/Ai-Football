@@ -3,17 +3,21 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { OfficialMatchListService } from "../match/official-match-list.service";
 import { AIAnalysisExplanationService } from "./ai-analysis-explanation.service";
+import { HistoricalTeamIdentityResolver } from "./historical-team-identity-resolver.service";
 
 const VERSION = "analysis-v2";
 const json = (value: unknown) => value as Prisma.InputJsonValue;
 
 @Injectable()
 export class MatchAnalysisDetailService {
-  constructor(private readonly prisma: PrismaService, private readonly official: OfficialMatchListService, private readonly explanation: AIAnalysisExplanationService) {}
+  constructor(private readonly prisma: PrismaService, private readonly official: OfficialMatchListService, private readonly explanation: AIAnalysisExplanationService, private readonly historicalIdentities: HistoricalTeamIdentityResolver) {}
 
   async get(aggregatedMatchId: number, options: { force?: boolean } = {}) {
     const aggregated = aggregatedMatchId > 0 ? await this.official.detailForMatch(aggregatedMatchId) : await this.official.detailForOfficialEntry(-aggregatedMatchId);
-    if (!aggregated || aggregated.matchId !== aggregatedMatchId) throw new NotFoundException("AGGREGATED_MATCH_NOT_FOUND");
+    const identityMatches = aggregatedMatchId > 0
+      ? aggregated?.aggregatedMatchId === aggregatedMatchId
+      : aggregated?.officialEntryIds.includes(-aggregatedMatchId);
+    if (!aggregated || !identityMatches) throw new NotFoundException("AGGREGATED_MATCH_NOT_FOUND");
     const cached = options.force ? null : await this.prisma.matchAnalysisDetailSnapshot.findFirst({
       where: { aggregatedMatchId, businessDate: aggregated.businessDate, analysisVersion: VERSION }, orderBy: { createdAt: "desc" },
     });
@@ -38,15 +42,17 @@ export class MatchAnalysisDetailService {
     if (!aggregated) throw new NotFoundException("AGGREGATED_MATCH_NOT_FOUND");
     const match = await this.prisma.match.findUnique({ where: { id: aggregatedMatchId }, select: { homeTeamId: true, awayTeamId: true, homeTeamNameZh: true, awayTeamNameZh: true, homeTeam: { select: { name: true } }, awayTeam: { select: { name: true } }, analyses: { select: { risk: true }, orderBy: { score: "desc" }, take: 1 } } });
     if (!match) throw new NotFoundException("MATCH_NOT_FOUND");
+    const identities = await this.historicalIdentities.resolveMany([match.homeTeamId, match.awayTeamId]);
+    const historicalTeamIds = identities.flatMap((row) => row.historicalTeamId == null ? [] : [row.historicalTeamId]);
     const [core, forms, observations] = await Promise.all([
       this.prisma.matchAnalysisSnapshot.findFirst({ where: { matchId: aggregatedMatchId }, orderBy: { generatedAt: "desc" }, include: { featureSnapshot: true } }),
-      this.prisma.historicalFormSnapshot.findMany({ where: { businessDate, teamId: { in: [match.homeTeamId, match.awayTeamId] }, windowSize: { in: [5, 10] } }, orderBy: [{ teamId: "asc" }, { windowSize: "asc" }] }),
+      this.prisma.historicalFormSnapshot.findMany({ where: { businessDate, teamId: { in: historicalTeamIds }, windowSize: { in: [5, 10] } }, orderBy: [{ teamId: "asc" }, { windowSize: "asc" }] }),
       this.prisma.observationCombo.findMany({ where: { businessDate, status: "OBSERVING" } }),
     ]);
-    const form = (teamId: number) => [5, 10].map((windowSize) => {
-      const value = forms.find((item) => item.teamId === teamId && item.windowSize === windowSize);
+    const form = (teamId: number) => { const historicalTeamId = identities.find((row) => row.canonicalTeamId === teamId)?.historicalTeamId; return [5, 10].map((windowSize) => {
+      const value = forms.find((item) => item.teamId === historicalTeamId && item.windowSize === windowSize);
       return value ? { windowSize, matches: value.matches, won: value.won, drawn: value.drawn, lost: value.lost, goalsFor: value.goalsFor, goalsAgainst: value.goalsAgainst, trend: this.trend(value.won, value.drawn, value.lost), source: value.source } : { windowSize, matches: 0, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, trend: "WAITING", source: null };
-    });
+    }); };
     const homeForm = form(match.homeTeamId), awayForm = form(match.awayTeamId);
     const observation = observations.find((item) => this.inSelection(item.selection, match.homeTeamId, match.awayTeamId));
     const riskFlags = Array.isArray(core?.riskFlagsJson) ? core.riskFlagsJson.map(String) : [];
@@ -61,7 +67,7 @@ export class MatchAnalysisDetailService {
     const observationDto = observation ? { tier: /70/.test(observation.comboId) ? "70" : /60/.test(observation.comboId) ? "60" : null, comboId: observation.comboId, status: observation.status } : null;
     const explanation = await this.explanation.explain({ aggregated, homeTeamId: match.homeTeamId, awayTeamId: match.awayTeamId, homeForm, awayForm, riskLevel, observation: observationDto });
     const formReady = homeForm.some((row) => row.windowSize === 5 && row.matches > 0) && awayForm.some((row) => row.windowSize === 5 && row.matches > 0);
-    const sourceCoverage = { teamIdentity: true, historicalForm: formReady, odds: aggregated.oddsAvailable, risk: riskLevel !== "UNKNOWN", coreAnalysis: Boolean(core) };
+    const sourceCoverage = { teamIdentity: true, historicalIdentity: { home: identities.find((row) => row.canonicalTeamId === match.homeTeamId), away: identities.find((row) => row.canonicalTeamId === match.awayTeamId) }, historicalForm: formReady, odds: aggregated.oddsAvailable, risk: riskLevel !== "UNKNOWN", coreAnalysis: Boolean(core) };
     const analysisDataLevel = formReady && aggregated.oddsAvailable && sourceCoverage.risk ? "FULL" : formReady ? "PARTIAL" : "BASIC";
     return this.prisma.matchAnalysisDetailSnapshot.create({ data: {
       aggregatedMatchId, businessDate, historicalScore, oddsSnapshot: json(odds),

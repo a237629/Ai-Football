@@ -52,7 +52,7 @@ export class TeamAssetResolver {
   }
 
   async recordBrokenLogo(input: { logoUrl: string; teamName?: string; businessDate?: string }) {
-    const updated = await this.prisma.officialTeamAsset.updateMany({ where: { logoUrl: input.logoUrl }, data: { status: "FAILED", blockingReason: "BROKEN_LOGO_URL", lastCheckedAt: new Date(), retryCount: { increment: 1 } } });
+    const updated = await this.prisma.officialTeamAsset.updateMany({ where: { logoUrl: input.logoUrl }, data: { status: "STALE", blockingReason: "BROKEN_LOGO_URL", lastCheckedAt: new Date(), retryCount: { increment: 1 } } });
     await this.prisma.syncLog.create({ data: { provider: "TEAM_ASSET_RESOLVER", type: "BROKEN_LOGO_URL", syncType: SyncType.MATCH, status: SyncStatus.FAILED, failedCount: updated.count, message: JSON.stringify(input) } });
     return { recorded: true, affectedAssets: updated.count };
   }
@@ -70,11 +70,30 @@ export class TeamAssetResolver {
   private async resolveAndPersist(businessDate: string, slot: TeamSlot) {
     const current = await this.prisma.officialTeamAsset.findUnique({ where: { businessDate_normalizedOfficialName_normalizedLeagueName: { businessDate, normalizedOfficialName: normalizeTeamName(slot.officialName), normalizedLeagueName: normalizeTeamName(slot.league) } } });
     const resolution = await this.identities.resolve(slot.officialName, slot.league);
+    const logoHealth = resolution.status === "REAL" && resolution.logoUrl ? await this.logoHealth(resolution.logoUrl) : "UNVERIFIED";
+    const resolved = logoHealth === "INVALID"
+      ? { ...resolution, status: "STALE", blockingReason: "BROKEN_LOGO_URL" }
+      : logoHealth === "UNVERIFIED" && resolution.status === "REAL"
+        ? { ...resolution, status: "PENDING_RETRY", blockingReason: "LOGO_VALIDATION_PENDING" }
+        : resolution;
     return this.prisma.officialTeamAsset.upsert({
       where: { businessDate_normalizedOfficialName_normalizedLeagueName: { businessDate, normalizedOfficialName: normalizeTeamName(slot.officialName), normalizedLeagueName: normalizeTeamName(slot.league) } },
-      create: { businessDate, officialName: slot.officialName, normalizedOfficialName: normalizeTeamName(slot.officialName), leagueName: slot.league, normalizedLeagueName: normalizeTeamName(slot.league), ...resolution, verifiedAt: resolution.status === "REAL" ? new Date() : null },
-      update: { canonicalTeamId: resolution.canonicalTeamId, providerTeamId: resolution.providerTeamId, logoUrl: resolution.logoUrl, source: resolution.source, status: resolution.status, blockingReason: resolution.blockingReason as OfficialTeamBlock | null, verifiedAt: resolution.status === "REAL" ? new Date() : current?.verifiedAt, lastCheckedAt: new Date(), retryCount: { increment: 1 } },
+      create: { businessDate, officialName: slot.officialName, normalizedOfficialName: normalizeTeamName(slot.officialName), leagueName: slot.league, normalizedLeagueName: normalizeTeamName(slot.league), ...resolved, blockingReason: resolved.blockingReason as OfficialTeamBlock | null, verifiedAt: resolved.status === "REAL" ? new Date() : null },
+      update: { canonicalTeamId: resolved.canonicalTeamId, providerTeamId: resolved.providerTeamId, logoUrl: resolved.logoUrl, source: resolved.source, status: resolved.status, blockingReason: resolved.blockingReason as OfficialTeamBlock | null, verifiedAt: resolved.status === "REAL" ? new Date() : current?.verifiedAt, lastCheckedAt: new Date(), retryCount: { increment: 1 } },
     });
+  }
+  private async logoHealth(url: string): Promise<"VALID" | "INVALID" | "UNVERIFIED"> {
+    if (!/^https?:\/\//i.test(url)) return "INVALID";
+    try {
+      const response = await fetch(url, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(8000), headers: { accept: "image/*" } });
+      const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+      if (!response.ok || contentType.includes("text/html")) return "INVALID";
+      const bytes = await response.arrayBuffer();
+      return contentType.startsWith("image/") && bytes.byteLength > 0 ? "VALID" : "INVALID";
+    } catch {
+      // A temporary network failure must not erase a previously verified identity.
+      return "UNVERIFIED";
+    }
   }
   private key(name: string, league: string) { return `${normalizeTeamName(name)}::${normalizeTeamName(league)}`; }
 }

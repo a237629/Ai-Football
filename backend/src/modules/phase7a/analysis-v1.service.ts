@@ -4,12 +4,13 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { MatchTimeService } from "../match-time/match-time.service";
 import { PHASE7A } from "./phase7a.config";
 import { standingApplicabilityV2 } from "./feature-applicability-v2";
+import { DailyPipelineMetricsService } from "../operational-health/daily-pipeline-metrics.service";
 
 type Probabilities = { home: number; draw: number; away: number };
 
 @Injectable()
 export class AnalysisV1Service {
-  constructor(private readonly prisma: PrismaService, private readonly time: MatchTimeService) {}
+  constructor(private readonly prisma: PrismaService, private readonly time: MatchTimeService, private readonly metrics?: DailyPipelineMetricsService) {}
 
   async generate(input: { businessDate?: string; matchIds?: number[]; limit?: number }) {
     const businessDate = input.businessDate ?? this.time.getRange().jingCaiDate;
@@ -70,7 +71,8 @@ export class AnalysisV1Service {
     });
     const unique = rows.filter((row, index) => rows.findIndex((candidate) => candidate.matchId === row.matchId) === index).sort((a, b) => a.match.matchTimeUTC.getTime() - b.match.matchTimeUTC.getTime());
     const visible = maxItems == null ? unique : unique.slice(0, maxItems);
-    return { businessDate: date, status: visible.length ? "READY" : "EMPTY", thresholds: PHASE7A.featured, count: visible.length, totalAvailable: unique.length, data: visible.map((row) => this.dto(row)), externalApiRequests: 0, llmRequests: 0 };
+    const pipelineMetrics = this.metrics ? await this.metrics.snapshot(date) : null;
+    return { businessDate: date, status: visible.length ? "READY" : "EMPTY", thresholds: PHASE7A.featured, count: visible.length, totalAvailable: unique.length, pipelineMetrics, data: visible.map((row) => this.dto(row)), externalApiRequests: 0, llmRequests: 0 };
   }
 
   private async generateOne(match: any, businessDate: string, generatedAt: Date) {

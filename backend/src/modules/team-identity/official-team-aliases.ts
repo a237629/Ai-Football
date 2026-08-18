@@ -20,4 +20,10 @@ export const OFFICIAL_PROVIDER_TEAM_ALIASES: Record<string, string[]> = {
   "哈茨": ["Heart Of Midlothian", "Hearts"], "本菲卡": ["Benfica"], "谢尔伯恩": ["Shelbourne"], "阿贾克斯": ["Ajax"],
   "瓦斯科达伽马": ["Vasco DA Gama"], "亚松森奥林匹亚": ["Olimpia"], "桑托斯": ["Santos"], "马卡拉": ["Macara"],
   "西恩夏诺": ["Cienciano"], "博塔弗戈": ["Botafogo"],
+  "蒂华纳": ["Club Tijuana"], "蓝十字": ["Cruz Azul"], "比萨": ["Pisa"], "恩波利": ["Empoli"],
+  "萨索洛": ["Sassuolo"], "切塞纳": ["Cesena"], "KA阿克雷里": ["KA Akureyri"],
+  "阿贾克斯青年队": ["Jong Ajax"], "埃门": ["Emmen"], "克雷莫纳": ["Cremonese"],
+  "桑普多利亚": ["Sampdoria"], "巴勒莫": ["Palermo"], "莱切": ["Lecce"],
+  "塔勒瑞斯": ["Talleres Cordoba"], "巴勒斯坦人": ["Palestino"], "内卡萨": ["Necaxa"],
+  "莱昂": ["Leon"], "普埃布拉": ["Puebla"],
 };
